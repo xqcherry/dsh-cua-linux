@@ -34,9 +34,9 @@ try {
   await c.navigate('data:text/html;charset=utf-8,' + encodeURIComponent(html))
   const send = c.send.bind(c)
   const events = []
-  c.send = (method, params) => {
+  c.send = (method, params, options) => {
     if (method.startsWith('Input.')) events.push(method)
-    return send(method, params)
+    return send(method, params, options)
   }
   await assert.rejects(c.click('#covered'), /OBSCURED/)
   await assert.rejects(c.click('button'), /AMBIGUOUS_ELEMENT/)
@@ -48,6 +48,23 @@ try {
   assert.equal(await c.evaluate('normal.value === "中文🙂" && !other.value && !locked.value'), true)
   await c.click('#good')
   assert.deepEqual(await c.evaluate('clicks'), ['good'])
+  await c.evaluate(`window.keys = []; document.onkeydown = document.onkeyup =
+    document.onkeypress = event => keys.push(event.type)`)
+  const controller = new AbortController()
+  const input = new Cdp(c.port, 2000, controller.signal)
+  try {
+    await input.attach(null, c.target.id)
+    const dispatch = input.ws.send.bind(input.ws)
+    input.ws.send = data => {
+      dispatch(data)
+      if (JSON.parse(data).params.type === 'keyDown') controller.abort()
+    }
+    await assert.rejects(input.press('Enter'), /abort/i)
+    assert.deepEqual(await c.evaluate('keys'), ['keydown', 'keyup'])
+  } finally {
+    input.close()
+  }
+  console.log('PASS: cancellation after keyDown releases Enter without char')
   console.log('PASS: Unicode replacement, scrolled child hit, five refusals with zero input events')
 } finally {
   c?.close()

@@ -444,10 +444,10 @@ export function apply(ctx) {
   const cdp = () => import('./lib/cdp.js')
 
   /** 每次调用按需建连（~10ms），不跨调用持有连接，避免失效 WS。 */
-  async function withTab(args, fn) {
+  async function withTab(args, exec, fn) {
     const m = await cdp()
     const port = Number(args.port) || 9222
-    const c = new m.Cdp(port)
+    const c = new m.Cdp(port, undefined, exec?.signal)
     try {
       const tab = await c.attach(args.tab, args.targetId)
       return await fn(c, tab)
@@ -475,14 +475,14 @@ export function apply(ctx) {
       headless: { type: 'boolean', description: '是否无头，默认 false。' },
     },
     output: OUT,
-    execute: guard(async (args) => {
+    execute: guard(async (args, exec) => {
       const m = await cdp()
       const port = args.port || 9222
-      if (await m.hasDebugPort(port)) {
+      if (await m.hasDebugPort(port, 800, exec?.signal)) {
         return ok(`Port ${port} already exposes a DevTools endpoint; reusing it (nothing was launched).`)
       }
-      const proc = await m.launch({ port, url: args.url || 'about:blank', headless: !!args.headless })
-      await m.waitReady(port, 25000)
+      const proc = await m.launch({ port, signal: exec?.signal, url: args.url || 'about:blank', headless: !!args.headless })
+      await m.waitReady(port, 25000, exec?.signal)
       return ok(`Launched Chromium: pid=${proc.pid} port=${port}\nURL: ${args.url || 'about:blank'}`)
     }),
   })
@@ -492,10 +492,10 @@ export function apply(ctx) {
     description: '列出调试端口上的所有页面（targetId + 标题 + URL），用于选择目标 tab。只读。',
     parameters: { port: PORT_PARAM },
     output: OUT,
-    execute: guard(async (args) => {
+    execute: guard(async (args, exec) => {
       const m = await cdp()
       const port = args.port || 9222
-      const c = new m.Cdp(port)
+      const c = new m.Cdp(port, undefined, exec?.signal)
       const tabs = await c.listTabs()
       if (!tabs.length) return ok('（没有页面）')
       return ok(tabs.map((t, i) => `${i + 1}. targetId=${t.id} ${t.title || '(无标题)'} — ${t.url}`).join('\n'))
@@ -510,8 +510,8 @@ export function apply(ctx) {
       ...TAB_PARAMS,
     },
     output: OUT,
-    execute: guard(async (args) => {
-      const r = await withTab(args, async (c) => {
+    execute: guard(async (args, exec) => {
+      const r = await withTab(args, exec, async (c) => {
         await c.navigate(args.url)
         await c.settle({ timeoutMs: 12000 })
         return c.evaluate('({ url: location.href, title: document.title })')
@@ -535,8 +535,8 @@ export function apply(ctx) {
       ...TAB_PARAMS,
     },
     output: OUT,
-    execute: guard(async (args) => {
-      const val = await withTab(args, async (c) => {
+    execute: guard(async (args, exec) => {
+      const val = await withTab(args, exec, async (c) => {
         await c.fill(args.selector, args.text)
         return c.evaluate(
           `(() => { const e = document.querySelector(${JSON.stringify(args.selector)});
@@ -553,18 +553,18 @@ export function apply(ctx) {
     name: 'cua_browser_click',
     description:
       '仅点击 CSS selector 唯一匹配、可见、启用且中心未遮挡的元素。发的是真实鼠标事件（dispatchMouseEvent + 元素中心点），' +
-      '会触发 pointerdown/mousedown/up，比 el.click() 更接近人手；坐标是视口坐标。',
+      '会触发 pointerdown/mousedown/up；取消后仍尝试释放已按下的按钮，重试前请重新观察。',
     parameters: {
       selector: { type: 'string', required: true, description: 'CSS selector。' },
       ...TAB_PARAMS,
     },
     output: OUT,
-    execute: guard(async (args) => {
+    execute: guard(async (args, exec) => {
       const v = await import('./lib/verify.js')
-      const j = await withTab(args, async (c) => {
+      const j = await withTab(args, exec, async (c) => {
         await c.watchBegin()
         await c.click(args.selector)
-        await sleep(350)
+        await c.delay(350)
         return v.judgeDom(await c.watchRead())
       })
       return ok(`Clicked ${args.selector}\nVerify: ${line(j)}`)
@@ -579,12 +579,12 @@ export function apply(ctx) {
       ...TAB_PARAMS,
     },
     output: OUT,
-    execute: guard(async (args) => {
+    execute: guard(async (args, exec) => {
       const v = await import('./lib/verify.js')
-      const j = await withTab(args, async (c) => {
+      const j = await withTab(args, exec, async (c) => {
         await c.watchBegin()
         await c.press(args.key)
-        await sleep(400)
+        await c.delay(400)
         return v.judgeDom(await c.watchRead())
       })
       return ok(`Sent key: ${args.key}\nVerify: ${line(j)}`)
@@ -600,8 +600,8 @@ export function apply(ctx) {
       ...TAB_PARAMS,
     },
     output: OUT,
-    execute: guard(async (args) => {
-      const text = await withTab(args, (c) => c.text(args.selector || 'body'))
+    execute: guard(async (args, exec) => {
+      const text = await withTab(args, exec, (c) => c.text(args.selector || 'body'))
       const max = args.maxChars || 4000
       const clipped = text.length > max ? `${text.slice(0, max)}\n…（已截断，共 ${text.length} 字符）` : text
       return ok(clipped || '（空）')
@@ -619,7 +619,7 @@ export function apply(ctx) {
     output: OUT,
     finalizeContent,
     execute: guard(async (args, exec) => {
-      const png = await withTab(args, (c) => c.screenshot())
+      const png = await withTab(args, exec, (c) => c.screenshot())
       const out = await saveScreenshot(png, args.path, exec)
       return ok(`Screenshot (${(png.length / 1024).toFixed(0)}KB)\nPath: ${out}`)
     }),
