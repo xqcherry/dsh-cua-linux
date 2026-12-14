@@ -45,6 +45,8 @@ Run `cua_browser_pages` and pass the page’s `targetId` (not its list number) t
 
 Click and fill require one visible, enabled CSS match. After scrolling, its center must hit the element or a descendant. Fill also requires an editable text field that retains focus.
 
+Type and fill receipts omit the input and read-back text. Desktop and browser screenshots use random temporary PNG names by default, create files with mode 0600 and never overwrite an existing path. Both can return image attachments to compatible models.
+
 ## Desktop workflow
 
 1. List windows with `cua_linux_windows`, then observe the chosen window with `cua_linux_observe`.

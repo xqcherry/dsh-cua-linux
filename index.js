@@ -36,7 +36,9 @@ const guard = (fn) => async (args, exec) => {
   try {
     return await fn(args || {}, exec)
   } catch (err) {
-    return fail(`✗ ${err && err.message ? err.message : String(err)}`)
+    const message = err?.message || String(err)
+    if (args?.text && message.includes(args.text)) return fail('✗ Input error. Check the target before retrying.')
+    return fail(`✗ ${message}`)
   }
 }
 
@@ -259,6 +261,37 @@ export function apply(ctx) {
   })
 
   const screenshotImages = new WeakMap()
+  function finalizeContent(exec, result) {
+    const attachment = screenshotImages.get(exec)
+    screenshotImages.delete(exec)
+    if (attachment && !result.isError) return [...result.content, { type: 'image', attachment }]
+  }
+
+  async function saveScreenshot(png, outputPath, exec) {
+    const fs = await import('node:fs')
+    const os = await import('node:os')
+    const path = await import('node:path')
+    const out = outputPath || path.join(os.tmpdir(), `cua-${randomUUID()}.png`)
+    fs.writeFileSync(out, png, { flag: 'wx', mode: 0o600 })
+    const attachments = ctx.get?.('attachments')
+    const llm = ctx.get?.('llm')
+    const config = exec?.agent?.session?.requestHeader?.()?.config
+    const provider = config?.provider ?? exec?.agent?.options?.provider
+    const model = config?.model ?? exec?.agent?.options?.model
+    if (attachments?.saveImages && llm?.resolveModelInfo && provider && model && !exec.signal?.aborted) {
+      try {
+        const info = await llm.resolveModelInfo(provider, model, exec.signal)
+        if (info.inputModalities?.includes('image') && !exec.signal?.aborted) {
+          const [attachment] = await attachments.saveImages([{ data: png, mediaType: 'image/png' }])
+          if (attachment) screenshotImages.set(exec, attachment)
+        }
+      } catch {
+        // The returned PNG path is still usable.
+      }
+    }
+    return out
+  }
+
   register({
     name: 'cua_linux_screenshot',
     description:
@@ -266,38 +299,14 @@ export function apply(ctx) {
       '避免 compositor 下对子窗口取图拿到黑图）。文件写在系统临时目录，可用路径直接查看。',
     parameters: {
       wid: { type: 'integer', description: '可选：直接使用 cua_linux_windows 输出的十进制 wid。' },
-      path: { type: 'string', description: '可选：输出路径，默认写到系统临时目录。' },
+      path: { type: 'string', description: '可选：新建 PNG 路径（0600，不覆盖），默认在临时目录随机命名。' },
     },
     output: OUT,
-    finalizeContent(exec, result) {
-      const attachment = screenshotImages.get(exec)
-      screenshotImages.delete(exec)
-      if (attachment && !result.isError) return [...result.content, { type: 'image', attachment }]
-    },
+    finalizeContent,
     execute: desktopGuard(async (args, exec) => {
-      const fs = await import('node:fs')
-      const os = await import('node:os')
-      const path = await import('node:path')
       const x = await x11()
       const shot = await progress.withoutOverlays(() => x.screenshot(args.wid || null))
-      const out = args.path || path.join(os.tmpdir(), `cua-linux-${randomUUID()}.png`)
-      fs.writeFileSync(out, shot.png, { mode: 0o600 })
-      const attachments = ctx.get?.('attachments')
-      const llm = ctx.get?.('llm')
-      const config = exec?.agent?.session?.requestHeader?.()?.config
-      const provider = config?.provider ?? exec?.agent?.options?.provider
-      const model = config?.model ?? exec?.agent?.options?.model
-      if (attachments?.saveImages && llm?.resolveModelInfo && provider && model && !exec.signal?.aborted) {
-        try {
-          const info = await llm.resolveModelInfo(provider, model, exec.signal)
-          if (info.inputModalities?.includes('image') && !exec.signal?.aborted) {
-            const [attachment] = await attachments.saveImages([{ data: shot.png, mediaType: 'image/png' }])
-            if (attachment) screenshotImages.set(exec, attachment)
-          }
-        } catch {
-          // The returned PNG path is still usable.
-        }
-      }
+      const out = await saveScreenshot(shot.png, args.path, exec)
       const kb = (shot.png.length / 1024).toFixed(0)
       const offset = shot.offsetX || shot.offsetY
         ? `\nAdd (${shot.offsetX}, ${shot.offsetY}) to image coordinates for window-local input.`
@@ -358,7 +367,7 @@ export function apply(ctx) {
   register({
     name: 'cua_linux_type',
     description:
-      '逐字输入 ASCII 文本（字母、数字、常用符号）。非 ASCII 字符（中文、emoji）会明确报错——' +
+      '逐字输入 ASCII 文本，回执不含原文（字母、数字、常用符号）。非 ASCII 字符（中文、emoji）会明确报错——' +
       'XTEST 只能发 keycode，产生不了输入法的 commit 事件，中文请用 cua_linux_element、cua_linux_paste 或浏览器 CDP。' +
       '注意：目标输入框若开着中文输入法，字母会进入候选串（composition）而不是直接上屏。',
     parameters: {
@@ -370,12 +379,12 @@ export function apply(ctx) {
       const text = String(args.text ?? '')
       const bad = [...text].find((c) => c.charCodeAt(0) > 0x7e)
       if (bad !== undefined) {
-        return fail(`✗ Non-ASCII character ${JSON.stringify(bad)}: XTEST cannot inject it — use cua_linux_element, cua_linux_paste, or the browser CDP tools`)
+        return fail(`✗ Non-ASCII character: XTEST cannot inject it — use cua_linux_element, cua_linux_paste, or the browser CDP tools`)
       }
       const j = await actVerifiedVisual({ wid: args.wid }, async (X) => {
         await X.typeAscii(text, args.wid)
       })
-      return ok(`Typed ${text.length} character(s): ${text}\nVerify: ${line(j)}`)
+      return ok(`Typed ${text.length} character(s)\nVerify: ${line(j)}`)
     }),
   })
 
@@ -514,7 +523,7 @@ export function apply(ctx) {
     name: 'cua_browser_fill',
     description:
       '仅填写唯一、可见、中心未遮挡且成功聚焦的可编辑输入框。走 Input.insertText，中文/emoji 直接写入，' +
-      '不经过输入法、不占用剪贴板，也不会出现候选串。',
+      '不经过输入法、不占用剪贴板，回执不含原文。',
     parameters: {
       selector: { type: 'string', required: true, description: 'CSS selector，如 "#sb_form_q"。' },
       text: { type: 'string', required: true, description: '要填入的文本（任意 Unicode）。' },
@@ -529,11 +538,9 @@ export function apply(ctx) {
             return e ? e.value : null; })()`)
       })
       // 闭环：读回值必须与写入一致，否则就是没进框（比如元素是只读的或被遮挡层接管）
-      if (val === null) return fail(`✗ Element not found: ${args.selector}; nothing was written`)
-      if (val !== String(args.text)) {
-        return fail(`✗ Write did not stick: expected ${JSON.stringify(args.text)}, read back ${JSON.stringify(val)}`)
-      }
-      return ok(`Filled ${JSON.stringify(args.text)}\nVerify: ✓ read-back matches`)
+      if (val === null) return fail('✗ Input sent; field missing during verification. Observe again before retrying.')
+      if (val !== String(args.text)) return fail('✗ Input sent; read-back mismatch. Observe again before retrying.')
+      return ok('Filled field\nVerify: ✓ read-back matches')
     }),
   })
 
@@ -599,19 +606,16 @@ export function apply(ctx) {
   register({
     name: 'cua_browser_screenshot',
     description:
-      '页面截图写 PNG（走渲染管线，与窗口是否可见、是否被遮挡无关），返回路径。',
+      '页面截图写 PNG（走渲染管线，与窗口是否可见、是否被遮挡无关），返回路径，支持图像的模型可直接查看。',
     parameters: {
-      path: { type: 'string', description: '可选：输出路径，默认写到系统临时目录。' },
+      path: { type: 'string', description: '可选：新建 PNG 路径（0600，不覆盖），默认在临时目录随机命名。' },
       ...TAB_PARAMS,
     },
     output: OUT,
-    execute: guard(async (args) => {
-      const fs = await import('node:fs')
-      const os = await import('node:os')
-      const path = await import('node:path')
+    finalizeContent,
+    execute: guard(async (args, exec) => {
       const png = await withTab(args, (c) => c.screenshot())
-      const out = args.path || path.join(os.tmpdir(), `cua-browser-${Date.now()}.png`)
-      fs.writeFileSync(out, png)
+      const out = await saveScreenshot(png, args.path, exec)
       return ok(`Screenshot (${(png.length / 1024).toFixed(0)}KB)\nPath: ${out}`)
     }),
   })
