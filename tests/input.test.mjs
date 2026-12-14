@@ -10,8 +10,15 @@ function setup(t, onEvent = () => {}) {
   const controller = new AbortController()
   const state = { focus: 42, events, controller, signal: controller.signal }
   const X = {
-    on() {},
+    on() {}, off() {},
     require(name, cb) {
+      if (name === 'screen-saver') return cb(null, { QueryInfo: (_, done) => done(null, { idle: 900 }) })
+      if (name === 'xinput') return cb(null, {
+        XIQueryVersion: (a, b, done) => done(null, { majorVersion: 2, minorVersion: 2 }),
+        XIQueryDevice: (_, done) => done(null, ['keyboard', 'pointer'].map((kind, i) =>
+          ({ name: 'Virtual core XTEST ' + kind, deviceId: i + 4, enabled: true }))),
+        XISelectEvents() {},
+      })
       cb(null, { FakeInput(type, detail) {
         events.push([type, detail])
         onEvent(state, type, detail)
@@ -69,6 +76,9 @@ for (const [action, button] of [['click', 1], ['scroll', 5]]) {
 
 test('registered type forwards cancellation through queue and reports partial dispatch', async t => {
   const { events, signal } = setup(t, (s, type) => { if (type === 2) s.controller.abort() })
+  const display = process.env.DISPLAY
+  process.env.DISPLAY = ':' + process.pid
+  t.after(() => { if (display === undefined) delete process.env.DISPLAY; else process.env.DISPLAY = display })
   const tools = {}
   apply({ tools: { register(tool) { tools[tool.name] = tool } } })
   const out = await tools.cua_linux_type.execute({ text: 'ab' }, { signal })

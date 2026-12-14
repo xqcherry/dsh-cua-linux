@@ -38,6 +38,7 @@ env -i PATH="$PATH" HOME="$HOME" DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" \
       if xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id #"; then
         sleep 2
         node scripts/check-idle.mjs
+        node scripts/check-takeover.mjs
         exit
       fi
       sleep .1

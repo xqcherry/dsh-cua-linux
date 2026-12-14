@@ -1,3 +1,4 @@
+import { monitor, withInput } from './lib/arbiter.js'
 import { guard, ok, refused as fail, verified, dispatched, mismatch } from './lib/receipt.js'
 import { randomUUID } from 'node:crypto'
 import { elementReceipt, requestAtspi } from './lib/atspi.js'
@@ -39,8 +40,12 @@ export function apply(ctx) {
   }
 
   const progress = createProgress(ctx)
+  const globalInputs = new Set(['activate', 'click', 'scroll', 'key', 'type', 'paste'].map(n => 'cua_linux_' + n))
   const register = (definition) => ctx.tools.register(defineTool({
     ...definition,
+    description: globalInputs.has(definition.name)
+      ? definition.description + ' 需桌面空闲 800ms，最多等 10 秒；USER_BUSY 时请先重新观察。'
+      : definition.description,
     execute: progress.track(definition.name, definition.execute),
   }))
 
@@ -74,7 +79,7 @@ export function apply(ctx) {
   const x11 = () => import('./lib/x11.js')
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-  // Serialize desktop input within this plugin instance. CDP uses its own connection.
+  // Serialize snapshots and targeted actions separately from global input.
   let desktop = Promise.resolve()
   const desktopGuard = (fn) => guard((args, exec) => {
     const run = desktop.then(() => {
@@ -83,6 +88,17 @@ export function apply(ctx) {
     })
     desktop = run.catch(() => {})
     return run
+  })
+
+  // Keep reads and targeted AT-SPI calls out of the global-input wait.
+  const inputGuard = (fn, keyboard = false) => guard(async (args, exec) => {
+    const x = await x11()
+    return withInput(exec?.signal, async waiting => monitor(await x.connect(), x.call, waiting),
+      async (signal, checkFocus) => {
+        await checkFocus?.()
+        signal.throwIfAborted()
+        return fn(args, { signal }, checkFocus)
+      }, { prepare: keyboard ? () => x.bindFocus(args.wid) : undefined })
   })
 
   async function actVerifiedVisual({ wid = null, point = null, radius = 90, label = null }, action) {
@@ -244,7 +260,7 @@ export function apply(ctx) {
       wid: { type: 'integer', required: true, description: '使用 cua_linux_windows 返回的十进制 wid。' },
     },
     output: OUT,
-    execute: desktopGuard(async ({ wid }, exec) => {
+    execute: inputGuard(async ({ wid }, exec) => {
       const x = await x11()
       await x.ensureOnTop(wid, exec?.signal)
       return verified(`Window wid=${wid} has keyboard focus.`)
@@ -320,7 +336,7 @@ export function apply(ctx) {
       activate: { type: 'boolean', description: '是否先置顶窗口，默认 true。' },
     },
     output: OUT,
-    execute: desktopGuard(async (args, exec) => {
+    execute: inputGuard(async (args, exec) => {
       const x = await x11()
       // 先校验坐标：越界是确定性失败，不该靠"看画面有没有变"来发现
       const size = await x.windowSize(args.wid)
@@ -348,14 +364,23 @@ export function apply(ctx) {
       combo: { type: 'string', required: true, description: '组合键，用 + 连接，如 "ctrl+shift+t"。' },
     },
     output: OUT,
-    execute: desktopGuard(async (args, exec) => {
-      const checkFocus = await (await x11()).bindFocus(args.wid)
+    execute: inputGuard(async (args, exec, checkFocus) => {
       const j = await actVerifiedVisual({ wid: args.wid }, async (X) => {
         await X.pressKey(args.combo, args.wid, exec?.signal, checkFocus)
       })
       return dispatched(`Sent key: ${args.combo}\nVerify: ${line(j)}`)
-    }),
+    }, true),
   })
+
+  const typeGuard = fn => {
+    const run = inputGuard(fn, true)
+    return (args, exec) => {
+      if (/[^ -~]/.test(args?.text ?? '')) {
+        return fail('Non-ASCII or control character: use cua_linux_element, cua_linux_paste, or browser CDP.')
+      }
+      return run(args, exec)
+    }
+  }
 
   register({
     name: 'cua_linux_type',
@@ -368,13 +393,8 @@ export function apply(ctx) {
       text: { type: 'string', required: true, description: '要输入的 ASCII 文本。' },
     },
     output: OUT,
-    execute: desktopGuard(async (args, exec) => {
+    execute: typeGuard(async (args, exec, checkFocus) => {
       const text = String(args.text ?? '')
-      const bad = [...text].find((c) => c.charCodeAt(0) > 0x7e)
-      if (bad !== undefined) {
-        return fail(`✗ Non-ASCII character: XTEST cannot inject it — use cua_linux_element, cua_linux_paste, or the browser CDP tools`)
-      }
-      const checkFocus = await (await x11()).bindFocus(args.wid)
       const j = await actVerifiedVisual({ wid: args.wid }, async (X) => {
         await X.typeAscii(text, args.wid, exec?.signal, checkFocus)
       })
@@ -390,12 +410,11 @@ export function apply(ctx) {
       text: { type: 'string', required: true, description: 'Text to place on the clipboard and paste.' },
     },
     output: OUT,
-    execute: desktopGuard(async ({ wid, text }, exec) => {
-      const checkFocus = await (await x11()).bindFocus(wid)
+    execute: inputGuard(async ({ wid, text }, exec, checkFocus) => {
       const { paste } = await import('./lib/clipboard.js')
       const j = await actVerifiedVisual({ wid }, () => paste(wid, text, exec?.signal, checkFocus))
       return dispatched(`Paste shortcut sent to window.\nVerify: ${line(j)}`)
-    }),
+    }, true),
   })
 
   register({
@@ -411,7 +430,7 @@ export function apply(ctx) {
       activate: { type: 'boolean', description: '是否先置顶，默认 true。' },
     },
     output: OUT,
-    execute: desktopGuard(async (args, exec) => {
+    execute: inputGuard(async (args, exec) => {
       const x = await x11()
       const size = await x.windowSize(args.wid)
       if (args.x < 0 || args.y < 0 || args.x >= size.width || args.y >= size.height) {
