@@ -35,6 +35,14 @@ try {
   assert.ok(target.bounds?.width > 0)
   assert.ok(!('text' in target))
   const args = { wid, snapshot: view.snapshot, element: target.id, text: '中文🙂' }
+  for (const options of [
+    { condition: 'visible' }, { condition: 'focused' },
+    { condition: 'editable', element: target.id, snapshot: view.snapshot },
+  ]) {
+    const out = await tools.cua_linux_wait.execute({ wid, ...options })
+    assert.ok(out.ok, out.result)
+  }
+  console.log('PASS: read-only window, focus and editable waits retain the active snapshot')
   const written = await tools.cua_linux_element.execute(args)
   assert.ok(written.ok, written.result)
   assert.match(written.result, /read-back matches/)

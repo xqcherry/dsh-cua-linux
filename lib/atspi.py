@@ -151,6 +151,8 @@ def execute(request):
     current = describe(node, depth)
     if any(current[key] != expected[key] for key in ("name", "role", "actions")):
         raise ValueError("The element changed. Observe the window again.")
+    if request["operation"] == "state":
+        return {key: current[key] for key in ("enabled", "showing", "checked", "selected", "focused", "editable")}
     if not current["enabled"] or not current["showing"]:
         raise ValueError("The element is not enabled and showing.")
     if request["operation"] in ("set_text", "insert_text"):

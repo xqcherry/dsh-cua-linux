@@ -1,3 +1,4 @@
+import { waitForState } from './lib/wait.js'
 import { browserRefs } from './lib/browser-observe.js'
 import { monitor, withInput } from './lib/arbiter.js'
 import { guard, ok, refusal, refused as fail, verified, dispatched, mismatch } from './lib/receipt.js'
@@ -174,21 +175,68 @@ export function apply(ctx) {
     }),
   })
 
+  function requireCurrent(args, snapshot) {
+    if (!snapshot || snapshots.get(args.wid) !== snapshot || snapshot.id !== args.snapshot ||
+        snapshot.expires <= Date.now() || !snapshot.nodes[args.element - 1]) {
+      throw refusal('Invalid or stale element. Observe the target window again.')
+    }
+  }
+
+  async function resolveControl(args) {
+    const snapshot = snapshots.get(args.wid)
+    requireCurrent(args, snapshot)
+    const window = await accessibleWindow(args.wid)
+    requireCurrent(args, snapshot)
+    if (window.pid !== snapshot.window.pid || window.title !== snapshot.window.title) {
+      throw refusal('The X11 window changed. Observe it again.')
+    }
+    return { snapshot, window, node: snapshot.nodes[args.element - 1] }
+  }
+
+  const conditions = ['visible', 'focused', 'enabled', 'showing', 'checked', 'selected', 'editable']
+  register({
+    name: 'cua_linux_wait',
+    description: 'Wait without activating or changing the target. Check X11 visibility or focus, or the state of a control from an existing snapshot. Cancellable and bounded.',
+    parameters: {
+      wid: { type: 'integer', required: true, description: 'Target X11 window id.' },
+      condition: { type: 'string', required: true, enum: conditions, description: 'Window: visible/focused. Control: focused/enabled/showing/checked/selected/editable.' },
+      expected: { type: 'boolean', description: 'Expected state, default true.' },
+      timeoutMs: { type: 'integer', description: '1–30000 ms, default 5000.' },
+      snapshot: { type: 'string', description: 'Current control snapshot, required with element.' },
+      element: { type: 'integer', description: 'Control ID from the snapshot.' },
+    },
+    output: OUT,
+    execute: guard(async (args, exec) => {
+      const { wid, condition, element, snapshot } = args
+      const control = element !== undefined || snapshot !== undefined
+      if (!Number.isInteger(wid) || wid <= 1 || !conditions.includes(condition)) return fail('Invalid wait target or condition.')
+      if (control ? (!snapshot || !Number.isInteger(element) || element < 1 || condition === 'visible')
+        : !['visible', 'focused'].includes(condition)) return fail('Incompatible condition or incomplete control reference.')
+      await waitForState(async signal => {
+        if (!control) {
+          const x = await x11()
+          signal.throwIfAborted()
+          return condition === 'visible' ? x.isVisible(wid) : x.hasFocus(wid)
+        }
+        const target = await resolveControl(args)
+        signal.throwIfAborted()
+        const state = await requestAtspi({
+          operation: 'state', window: target.window, node: target.node, limit: target.snapshot.limit,
+        }, signal)
+        requireCurrent(args, target.snapshot)
+        return state[condition]
+      }, args, exec?.signal)
+      return ok(`Confirmed ${condition}=${args.expected ?? true}.`)
+    }),
+  })
+
   async function operateElement(args, exec, operation = 'set_text') {
     if ((args.action === undefined) === (args.text === undefined)) return fail('Provide either action or text.')
     if (args.expectState !== undefined && (args.action === undefined ||
         !['checked', 'selected', 'focused'].includes(args.expectState))) {
       return fail('expectState requires an action and must be checked, selected or focused.')
     }
-    const snapshot = snapshots.get(args.wid)
-    const node = snapshot?.nodes[args.element - 1]
-    if (!node || snapshot.id !== args.snapshot || snapshot.expires < Date.now()) {
-      return fail('Invalid or stale element. Observe the target window again.')
-    }
-    const window = await accessibleWindow(args.wid)
-    if (window.pid !== snapshot.window.pid || window.title !== snapshot.window.title) {
-      return fail('The X11 window changed. Observe it again.')
-    }
+    const { snapshot, window, node } = await resolveControl(args)
     snapshots.delete(args.wid)
     const result = await requestAtspi({
       operation: args.text === undefined ? 'action' : operation,

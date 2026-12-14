@@ -43,6 +43,8 @@ dsh plugin add ethanrise/dsh-cua-linux
 
 ## 桌面操作流程
 
+用 `cua_linux_wait` 的 `wid` 和 `condition` 等待窗口可见（`visible`）或聚焦（`focused`）。传入当前 `snapshot` 和 `element` 时可等待控件的 `focused`、`enabled`、`showing`、`checked`、`selected` 或 `editable` 状态。用 `expected: false` 等待相反状态。只读等待不消耗快照，可取消；`timeoutMs` 默认 5000、最大 30000 毫秒，超时返回 `WAIT_TIMEOUT`。
+
 调用 `cua_linux_input` 时传 `wid`、`text` 和 `mode`（`replace` 整体替换，`insert` 在光标处插入）。优先传观察得到的 `snapshot` 和 `element`，两种模式均读回验证；定向插入要求没有选区。目标失效或操作失败不回退。未指定控件时仅支持插入：可打印 ASCII 发往焦点窗口，其他文本须明确传 `allowClipboard: true` 才会覆盖剪贴板。焦点输入可能替换现有选区，回执仅表示已派发。
 
 用 `cua_linux_observe` 的 `name`（子串）、`role`（精确角色名）和 `interactive: true`（可编辑或有动作）筛选控件。字符串匹配忽略大小写。`limit` 限制筛选前扫描的节点数，未找到目标时先看 `scanned` 和 `truncated`。父节点被过滤时 `parentId` 为空；`bounds` 为屏幕坐标，不是点击所需的窗口内坐标。默认不读正文，按需设置 `textLimit`（1–512 字符）并查看 `textTruncated`。密码控件不返回名称或内容。
