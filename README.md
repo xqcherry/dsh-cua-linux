@@ -44,6 +44,10 @@ AT-SPI tools additionally use system Python 3 with GObject and AT-SPI bindings (
 
 `cua_linux_probe` reports X11, XTEST, AT-SPI, CDP, the progress card and input arbitration separately as `available`, `unavailable` or `unknown`. A listening port alone is not CDP: the probe checks local DevTools version metadata. Helper initialization does not prove a particular app exposes controls or that the card is visible.
 
+### Starting a browser
+
+`cua_browser_launch` reuses a confirmed DevTools endpoint without opening the requested URL. If the port is occupied or its status is uncertain, it refuses to start a process. On a closed port it uses `CUA_CHROME` or searches `PATH` for Chrome, Chromium, Edge or Brave. Each new process gets a private temporary profile (0700). The plugin waits up to 25 seconds for DevTools, requests termination on cancellation or timeout, and attempts profile cleanup when it observes the child exit.
+
 ### Selecting a browser tab
 
 Use `cua_browser_observe` to list main-document controls by role, accessible name and state. It returns up to 100 by default (`limit`: 1–200), without field values. Pass exactly one `ref` or CSS `selector` to click or fill. A reference binds the current port, target, document and node for up to two minutes. A new observation of that tab replaces its references. On `STALE_REF`, observe again; there is no selector fallback.

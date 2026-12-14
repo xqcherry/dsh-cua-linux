@@ -60,6 +60,10 @@ dsh plugin add ethanrise/dsh-cua-linux
 3. 控件缺失时，用 `cua_linux_screenshot` 截图并按坐标操作。截图前可用 `cua_linux_activate` 激活窗口并确认焦点，避免点击浏览器标签栏。支持图像且配置附件存储的 DSH 模型可以直接收到截图。点击和滚动会校验指针命中。键盘工具传入 `wid` 后会校验焦点。可用 `cua_linux_paste` 粘贴 Unicode，工具会替换系统剪贴板。
 4. X11 动作后会短时采样画面，有像素变化时提前返回。动画也会引起变化，继续操作前仍需确认实际结果。
 
+## 启动浏览器
+
+`cua_browser_launch` 复用已确认的 DevTools 端口时不会打开指定 URL。端口被其他服务占用或状态不明时拒绝启动。确认端口未监听后，优先使用 `CUA_CHROME`，否则从 `PATH` 查找 Chrome、Chromium、Edge 或 Brave。每次启动使用独立临时配置目录（0700），最多等待 DevTools 就绪 25 秒。取消或超时时请求终止本次启动的进程，插件观察到子进程退出时尝试清理临时目录。
+
 ## 选择浏览器标签页
 
 用 `cua_browser_observe` 读取主文档控件的角色、无障碍名称和状态，默认上限 100 个（`limit`：1–200），不返回输入值。点击或填写时在 `ref` 和 CSS `selector` 中二选一。引用绑定端口、标签页、文档和节点，最长有效两分钟，重新观察同一标签页会替换旧引用。收到 `STALE_REF` 后须重新观察，不会自动回退到选择器。

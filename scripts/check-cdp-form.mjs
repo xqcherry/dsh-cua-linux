@@ -1,20 +1,16 @@
 // Explicit opt-in: CUA_CHROME=/path/to/chrome node scripts/check-cdp-form.mjs
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { apply } from '../index.js'
-import { Cdp, hasDebugPort } from '../lib/cdp.js'
+import { Cdp, launch, waitReady } from '../lib/cdp.js'
 
 assert.ok(process.env.CUA_CHROME, 'Set CUA_CHROME to a Chromium executable')
-const profile = await mkdtemp(join(tmpdir(), 'cua-form-'))
-const child = spawn(process.env.CUA_CHROME, [
-  '--headless', '--disable-background-networking', '--no-first-run',
-  '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank',
-], { stdio: ['ignore', 'ignore', 'inherit'] })
+const child = await launch({ port: 0, headless: true })
+child.ref()
+const profile = child.profileDir
 const done = once(child, 'close').catch(() => {})
 let c
 try {
@@ -24,7 +20,8 @@ try {
     await sleep(100)
   }
   assert.ok(c, 'No private browser endpoint')
-  assert.equal(await hasDebugPort(c.port), true)
+  assert.equal((await stat(profile)).mode & 0o777, 0o700)
+  await waitReady(c.port, 5000, undefined, child)
   await c.attach()
   const html = `<input id="normal" aria-label="Subject" value="old"><input readonly id="locked">
     <input id="redirect" onfocus="document.querySelector('#other').focus()"><input id="other">
@@ -68,6 +65,10 @@ try {
   }
   const tools = {}
   apply({ tools: { register(tool) { tools[tool.name] = tool } } })
+  const reuse = await tools.cua_browser_launch.execute({ port: c.port, url: 'about:blank' })
+  assert.ok(reuse.ok && reuse.result.includes('reusing'))
+  assert.equal(await c.evaluate('normal.value === "中文🙂"'), true)
+  console.log('PASS: private browser launched; existing endpoint reused without navigation')
   const observed = await tools.cua_browser_observe.execute({ targetId: c.target.id, port: c.port })
   assert.ok(observed.ok, observed.result)
   assert.doesNotMatch(observed.result, /中文/)
@@ -102,5 +103,6 @@ try {
   c?.close()
   child.kill()
   await done
-  await rm(profile, { recursive: true, force: true })
+  for (let i = 0; i < 50 && await stat(profile).catch(() => null); i++) await sleep(50)
+  await assert.rejects(stat(profile), { code: 'ENOENT' })
 }

@@ -572,7 +572,7 @@ export function apply(ctx) {
     name: 'cua_browser_launch',
     description:
       '启动一个带 DevTools 调试端口的 Chromium（独立 profile，不影响用户正在用的浏览器），' +
-      '等待端口就绪后返回。之后可用 cua_browser_* 系列工具直控。' +
+      '已有 DevTools 端口时只复用，不打开 URL；端口占用或状态未知时拒绝启动。新实例最多等待 25 秒。' +
       '注意：普通 Chrome 实例未开放调试端口时，可用本工具启动一个独立实例走 CDP。若必须使用现有窗口或登录状态，改用 cua_linux_*。',
     parameters: {
       port: { type: 'integer', description: '调试端口，默认 9222。' },
@@ -582,12 +582,21 @@ export function apply(ctx) {
     output: OUT,
     execute: guard(async (args, exec) => {
       const m = await cdp()
-      const port = args.port || 9222
-      if (await m.hasDebugPort(port, 800, exec?.signal)) {
+      const port = args.port ?? 9222
+      if (!Number.isInteger(port) || port < 1 || port > 65535) return fail('Invalid DevTools port.')
+      const status = await m.inspectPort(port, 800, exec?.signal)
+      if (status === 'available') {
         return ok(`Port ${port} already exposes a DevTools endpoint; reusing it (nothing was launched).`)
       }
+      if (status !== 'closed') return fail('PORT_IN_USE: no confirmed DevTools endpoint; nothing was launched.')
       const proc = await m.launch({ port, signal: exec?.signal, url: args.url || 'about:blank', headless: !!args.headless })
-      await m.waitReady(port, 25000, exec?.signal)
+      try {
+        await m.waitReady(port, 25000, exec?.signal, proc)
+      } catch (error) {
+        // Never signal a reused instance or a process discovered by port.
+        if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGTERM')
+        throw error
+      }
       return verified(`Launched Chromium: pid=${proc.pid} port=${port}\nURL: ${args.url || 'about:blank'}`)
     }),
   })
