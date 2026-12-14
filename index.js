@@ -95,12 +95,15 @@ export function apply(ctx) {
   // Keep reads and targeted AT-SPI calls out of the global-input wait.
   const inputGuard = (fn, keyboard = false) => guard(async (args, exec) => {
     const x = await x11()
-    return withInput(exec?.signal, async waiting => monitor(await x.connect(), x.call, waiting),
+    return x.onDisplay(() => withInput(exec?.signal, async waiting => {
+      await x.requireInput()
+      return monitor(await x.connect(), x.call, waiting)
+    },
       async (signal, checkFocus) => {
         await checkFocus?.()
         signal.throwIfAborted()
         return fn(args, { signal }, checkFocus)
-      }, { prepare: keyboard ? () => x.bindFocus(args.wid) : undefined })
+      }, { prepare: keyboard ? () => x.bindFocus(args.wid) : undefined }))
   })
 
   async function actVerifiedVisual({ wid = null, point = null, radius = 90, label = null }, action) {
@@ -136,13 +139,15 @@ export function apply(ctx) {
   const snapshots = new Map()
   async function accessibleWindow(wid) {
     const x = await x11()
-    const target = await x.windowIdentity(wid)
-    // Chromium-derived apps may publish the accessibility tree from a child process.
-    target.allowDescendants = !!(target.pid && target.title) &&
-      (await x.listWindows({ onlyMapped: false })).filter(
-        (window) => window.pid === target.pid && window.title === target.title,
-      ).length === 1
-    return target
+    return x.onDisplay(async () => {
+      const target = await x.windowIdentity(wid)
+      // Chromium-derived apps may publish the accessibility tree from a child process.
+      target.allowDescendants = !!(target.pid && target.title) &&
+        (await x.listWindows({ onlyMapped: false })).filter(
+          (window) => window.pid === target.pid && window.title === target.title,
+        ).length === 1
+      return target
+    }, true)
   }
 
   const snapshotLimit = 16
@@ -187,7 +192,7 @@ export function apply(ctx) {
     requireCurrent(args, snapshot)
     const window = await accessibleWindow(args.wid)
     requireCurrent(args, snapshot)
-    if (window.pid !== snapshot.window.pid || window.title !== snapshot.window.title) {
+    if (window.generation !== snapshot.window.generation || window.pid !== snapshot.window.pid || window.title !== snapshot.window.title) {
       throw refusal('The X11 window changed. Observe it again.')
     }
     return { snapshot, window, node: snapshot.nodes[args.element - 1] }
@@ -291,7 +296,7 @@ export function apply(ctx) {
     name: 'cua_linux_windows',
     description:
       '列出当前可见的 X11 窗口：可直接传给其他工具的十进制 wid、程序名（WM_CLASS）、标题、屏幕绝对坐标、尺寸，' +
-      '按叠放顺序自上而下。用于先看清桌面再决定操作哪个窗口。只读。',
+      '按叠放顺序自上而下。只读，无需 XTEST；断线后最多重试一次。',
     parameters: {
       minArea: {
         type: 'integer',
@@ -357,7 +362,7 @@ export function apply(ctx) {
   register({
     name: 'cua_linux_screenshot',
     description:
-      '截图并写入 PNG 文件，返回绝对路径与尺寸，支持图像的模型可直接查看。不传 wid 抓全屏；传 wid 抓该窗口（内部抓 root 再裁，' +
+      '按当前屏幕布局截图并写入 PNG 文件，返回绝对路径与尺寸，支持图像的模型可直接查看。不传 wid 抓全屏；传 wid 抓该窗口（内部抓 root 再裁，' +
       '避免 compositor 下对子窗口取图拿到黑图）。文件写在系统临时目录，可用路径直接查看。',
     parameters: {
       wid: { type: 'integer', description: '可选：直接使用 cua_linux_windows 输出的十进制 wid。' },

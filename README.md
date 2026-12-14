@@ -60,6 +60,8 @@ Type and fill receipts omit the input and read-back text. Desktop and browser sc
 
 **Action receipts.** The response remains `{ ok, result }`. A successful dispatch does not prove the intended effect. Pixel changes, animations, URL changes after a click and DOM mutations are observations only. The progress card distinguishes confirmed, dispatched, refused, partial and failed actions. Observe again before retrying interrupted input.
 
+Window enumeration and capture do not require XTEST. Captures use the current root dimensions, including after a display resize. On disconnect, only read-only X11 requests can retry once. Input is never replayed and old control snapshots must be refreshed.
+
 ### Yielding to desktop input
 
 On local X11, activation, pointer actions, key input and paste share a per-user, per-display lock across plugin processes. They require 800 ms of idle time, waiting at most 10 seconds for the lock and idle check. Missing activity signals or takeover return `USER_BUSY`. XScreenSaver measures initial idle; during dispatch XI2 events are compared against expected XTEST events. This is not a guarantee against simultaneous input. Reads, AT-SPI actions and CDP bypass the wait.

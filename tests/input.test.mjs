@@ -25,6 +25,7 @@ function setup(t, onEvent = () => {}) {
       } })
     },
     InternAtom(a, b, cb) { cb(null, 1) },
+    GetGeometry(wid, cb) { cb(null, { width: 1, height: 1 }) },
     GetImage(...args) { args.at(-1)(null, { data: Buffer.alloc(4) }) },
     GetInputFocus(cb) { cb(null, { focus: state.focus }) },
     GetKeyboardMapping(a, b, cb) { cb(null, [[97, 65], [98], [0xffe1], [0xffe3]]) },

@@ -17,7 +17,9 @@ mkdir -m700 "$XDG_RUNTIME_DIR"
 test ! -e "/tmp/.X11-unix/X${DISPLAY#:}"
 touch "$XAUTHORITY"
 xauth add "$DISPLAY" . "$(mcookie)"
-Xvfb "$DISPLAY" -screen 0 1024x768x24 -auth "$XAUTHORITY" -nolisten tcp -noreset &
+options=()
+if [[ ${1:-} == --no-xtest ]]; then options=(-extension XTEST); fi
+Xvfb "$DISPLAY" "${options[@]}" -screen 0 1024x768x24 -auth "$XAUTHORITY" -nolisten tcp -noreset &
 server=$!
 for i in {1..50}; do
   kill -0 "$server"
@@ -25,6 +27,10 @@ for i in {1..50}; do
   sleep .1
 done
 kill -0 "$server"
+if [[ ${1:-} == --no-xtest ]]; then
+  CUA_PRIVATE_DISPLAY="$DISPLAY" node scripts/check-x11-read.mjs
+  exit
+fi
 mkdir "$private/services"
 if [[ ${1:-} != --no-atspi && -f /usr/share/dbus-1/services/org.a11y.Bus.service ]]; then
   cp /usr/share/dbus-1/services/org.a11y.Bus.service "$private/services/"

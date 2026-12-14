@@ -1,11 +1,12 @@
 // Run only under scripts/isolated-cinnamon.sh. No real desktop or user key data.
 import assert from 'node:assert/strict'
 import { setTimeout as wait } from 'node:timers/promises'
-import { call, close, connect } from '../lib/x11.js'
+import { call, close, connect, requireInput } from '../lib/x11.js'
 
 assert.equal(process.env.CUA_PRIVATE_DISPLAY, process.env.DISPLAY)
 assert.ok(process.env.DISPLAY)
-const { X, root, xtest } = await connect()
+const { X, root } = await connect()
+const xtest = await requireInput()
 try {
   const xi = await call(X, 'require', 'xinput')
   const saver = await call(X, 'require', 'screen-saver')
