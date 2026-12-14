@@ -29,6 +29,8 @@ dsh plugin add ethanrise/dsh-cua-linux
 
 ## 桌面操作流程
 
+即使省略 `wid`，键盘输入也会绑定开始时的 X11 焦点窗口。逐字输入前会按键盘映射预检整段可打印 ASCII。焦点改变后停止发键；取消后停止后续按键、点击和滚动，并释放已按下的键和按钮。中途停止时请核对已派发数量，不要直接重放。
+
 1. 用 `cua_linux_windows` 找到目标窗口，再用 `cua_linux_observe` 读取控件。
 2. 将返回的快照和元素 ID 传给 `cua_linux_element`，执行控件动作或替换文本。动作后重新观察，文本替换会报告读回是否一致。
 3. 控件缺失时，用 `cua_linux_screenshot` 截图并按坐标操作。截图前可用 `cua_linux_activate` 激活窗口并确认焦点，避免点击浏览器标签栏。支持图像且配置附件存储的 DSH 模型可以直接收到截图。点击和滚动会校验指针命中。键盘工具传入 `wid` 后会校验焦点。可用 `cua_linux_paste` 粘贴 Unicode，工具会替换系统剪贴板。

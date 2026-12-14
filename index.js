@@ -253,9 +253,9 @@ export function apply(ctx) {
       wid: { type: 'integer', required: true, description: '使用 cua_linux_windows 返回的十进制 wid。' },
     },
     output: OUT,
-    execute: desktopGuard(async ({ wid }) => {
+    execute: desktopGuard(async ({ wid }, exec) => {
       const x = await x11()
-      await x.ensureOnTop(wid)
+      await x.ensureOnTop(wid, exec?.signal)
       return ok(`Window wid=${wid} has keyboard focus.`)
     }),
   })
@@ -329,17 +329,18 @@ export function apply(ctx) {
       activate: { type: 'boolean', description: '是否先置顶窗口，默认 true。' },
     },
     output: OUT,
-    execute: desktopGuard(async (args) => {
+    execute: desktopGuard(async (args, exec) => {
       const x = await x11()
       // 先校验坐标：越界是确定性失败，不该靠"看画面有没有变"来发现
       const size = await x.windowSize(args.wid)
       if (args.x < 0 || args.y < 0 || args.x >= size.width || args.y >= size.height) {
         return fail(`✗ Out of bounds: window 0x${Number(args.wid).toString(16)} is ${size.width}x${size.height}, got (${args.x},${args.y})`)
       }
-      if (args.activate !== false) await x.ensureOnTop(args.wid)
+      if (args.activate !== false) await x.ensureOnTop(args.wid, exec?.signal)
       const j = await actVerifiedVisual({ wid: args.wid, point: { x: args.x, y: args.y } }, (X) =>
         X.click(args.wid, args.x, args.y, {
           button: args.button || 1, count: args.count || 1,
+          signal: exec?.signal,
           onPointer: (point) => progress.pointer(point, true),
         }))
       return ok(`Clicked 0x${Number(args.wid).toString(16)} at (${args.x},${args.y}) button=${args.button || 1} count=${args.count || 1}\nVerify: ${line(j)}`)
@@ -352,13 +353,14 @@ export function apply(ctx) {
       '按组合键或特殊键，例如 "ctrl+t" / "shift+tab" / "Return" / "Escape" / "F5"。' +
       '已知目标时传 wid 校验焦点。若目标不在前台，先用 cua_linux_click 聚焦。',
     parameters: {
-      wid: { type: 'integer', description: 'Optional target window id. If set, the window must have keyboard focus.' },
+      wid: { type: 'integer', description: 'Optional focused window id. Input stops if the initially focused child changes, even when wid is omitted.' },
       combo: { type: 'string', required: true, description: '组合键，用 + 连接，如 "ctrl+shift+t"。' },
     },
     output: OUT,
-    execute: desktopGuard(async (args) => {
+    execute: desktopGuard(async (args, exec) => {
+      const checkFocus = await (await x11()).bindFocus(args.wid)
       const j = await actVerifiedVisual({ wid: args.wid }, async (X) => {
-        await X.pressKey(args.combo, args.wid)
+        await X.pressKey(args.combo, args.wid, exec?.signal, checkFocus)
       })
       return ok(`Sent key: ${args.combo}\nVerify: ${line(j)}`)
     }),
@@ -371,18 +373,19 @@ export function apply(ctx) {
       'XTEST 只能发 keycode，产生不了输入法的 commit 事件，中文请用 cua_linux_element、cua_linux_paste 或浏览器 CDP。' +
       '注意：目标输入框若开着中文输入法，字母会进入候选串（composition）而不是直接上屏。',
     parameters: {
-      wid: { type: 'integer', description: 'Optional target window id. If set, the window must have keyboard focus.' },
+      wid: { type: 'integer', description: 'Optional focused window id. Input stops if the initially focused child changes, even when wid is omitted.' },
       text: { type: 'string', required: true, description: '要输入的 ASCII 文本。' },
     },
     output: OUT,
-    execute: desktopGuard(async (args) => {
+    execute: desktopGuard(async (args, exec) => {
       const text = String(args.text ?? '')
       const bad = [...text].find((c) => c.charCodeAt(0) > 0x7e)
       if (bad !== undefined) {
         return fail(`✗ Non-ASCII character: XTEST cannot inject it — use cua_linux_element, cua_linux_paste, or the browser CDP tools`)
       }
+      const checkFocus = await (await x11()).bindFocus(args.wid)
       const j = await actVerifiedVisual({ wid: args.wid }, async (X) => {
-        await X.typeAscii(text, args.wid)
+        await X.typeAscii(text, args.wid, exec?.signal, checkFocus)
       })
       return ok(`Typed ${text.length} character(s)\nVerify: ${line(j)}`)
     }),
@@ -396,9 +399,10 @@ export function apply(ctx) {
       text: { type: 'string', required: true, description: 'Text to place on the clipboard and paste.' },
     },
     output: OUT,
-    execute: desktopGuard(async ({ wid, text }) => {
+    execute: desktopGuard(async ({ wid, text }, exec) => {
+      const checkFocus = await (await x11()).bindFocus(wid)
       const { paste } = await import('./lib/clipboard.js')
-      const j = await actVerifiedVisual({ wid }, () => paste(wid, text))
+      const j = await actVerifiedVisual({ wid }, () => paste(wid, text, exec?.signal, checkFocus))
       return ok(`Paste shortcut sent to window.\nVerify: ${line(j)}`)
     }),
   })
@@ -416,18 +420,19 @@ export function apply(ctx) {
       activate: { type: 'boolean', description: '是否先置顶，默认 true。' },
     },
     output: OUT,
-    execute: desktopGuard(async (args) => {
+    execute: desktopGuard(async (args, exec) => {
       const x = await x11()
       const size = await x.windowSize(args.wid)
       if (args.x < 0 || args.y < 0 || args.x >= size.width || args.y >= size.height) {
         return fail(`✗ Out of bounds: window is ${size.width}x${size.height}, got (${args.x},${args.y})`)
       }
-      if (args.activate !== false) await x.ensureOnTop(args.wid)
+      if (args.activate !== false) await x.ensureOnTop(args.wid, exec?.signal)
       const j = await actVerifiedVisual({ wid: args.wid, point: { x: args.x, y: args.y }, radius: 220 }, (X) =>
         X.scroll(args.wid, args.x, args.y, {
           notches: args.notches || 3,
           axis: args.axis === 'h' ? 'h' : 'v',
           dir: args.dir === -1 ? -1 : 1,
+          signal: exec?.signal,
           onPointer: (point) => progress.pointer(point, false),
         }))
       return ok(`Scrolled 0x${Number(args.wid).toString(16)} at (${args.x},${args.y}) by ${args.notches || 3} notch(es)\nVerify: ${line(j)}`)
