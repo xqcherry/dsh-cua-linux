@@ -26,7 +26,7 @@ try {
   assert.ok(c, 'No private browser endpoint')
   assert.equal(await hasDebugPort(c.port), true)
   await c.attach()
-  const html = `<input id="normal" value="old"><input readonly id="locked">
+  const html = `<input id="normal" aria-label="Subject" value="old"><input readonly id="locked">
     <input id="redirect" onfocus="document.querySelector('#other').focus()"><input id="other">
     <button disabled id="disabled">Disabled</button>
     <div style="position:relative"><button id="covered">Covered</button>
@@ -68,11 +68,33 @@ try {
   }
   const tools = {}
   apply({ tools: { register(tool) { tools[tool.name] = tool } } })
+  const observed = await tools.cua_browser_observe.execute({ targetId: c.target.id, port: c.port })
+  assert.ok(observed.ok, observed.result)
+  assert.doesNotMatch(observed.result, /中文/)
+  const { controls } = JSON.parse(observed.result)
+  const field = controls.find(n => n.role === 'textbox' && n.name === 'Subject')
+  const button = controls.find(n => n.role === 'button' && n.name === 'Good')
+  assert.ok(field?.ref && button?.ref)
+  const fill = await tools.cua_browser_fill.execute({ ref: field.ref, text: '语义🙂' })
+  assert.ok(fill.ok, fill.result)
+  assert.equal(await c.evaluate('normal.value === "语义🙂"'), true)
+  const click = await tools.cua_browser_click.execute({ ref: button.ref })
+  assert.ok(click.ok, click.result)
+  assert.deepEqual(await c.evaluate('clicks'), ['good', 'good'])
+  await c.evaluate('normal.replaceWith(normal.cloneNode(true))')
+  const replaced = await tools.cua_browser_fill.execute({ ref: field.ref, text: 'not sent' })
+  assert.equal(replaced.ok, false)
+  assert.match(replaced.result, /STALE_REF/)
+  assert.equal(await c.evaluate('normal.value === "语义🙂"'), true)
   const navigation = await tools.cua_browser_goto.execute({
     targetId: c.target.id, port: c.port, url: 'about:blank',
   })
   assert.equal(navigation.ok, true, navigation.result)
   assert.match(navigation.result, /Landed on: about:blank/)
+  const stale = await tools.cua_browser_click.execute({ ref: button.ref })
+  assert.equal(stale.ok, false)
+  assert.match(stale.result, /STALE_REF/)
+  console.log('PASS: semantic fill and click, stale references rejected after replacement and navigation')
   console.log('PASS: registered goto confirmed blank destination')
   console.log('PASS: cancellation after keyDown releases Enter without char')
   console.log('PASS: Unicode replacement, scrolled child hit, five refusals with zero input events')

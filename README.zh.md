@@ -56,7 +56,9 @@ dsh plugin add ethanrise/dsh-cua-linux
 
 ## 选择浏览器标签页
 
-先调用 `cua_browser_pages`，把目标页的 `targetId`（不是列表序号）传给 `goto`、`fill`、`click`、`key`、`read` 或 `screenshot`。指定 ID 时只做精确匹配，失效返回 `TARGET_CLOSED`，不回退到 `tab`。未传 ID 时，`tab` 按 URL 子串匹配，忽略大小写且必须唯一；两者都省略时只允许有一个页面。若收到 `AMBIGUOUS_TAB`（多页匹配）或 `TAB_NOT_FOUND`（未找到），请重新列页并选定 ID。
+用 `cua_browser_observe` 读取主文档控件的角色、无障碍名称和状态，默认上限 100 个（`limit`：1–200），不返回输入值。点击或填写时在 `ref` 和 CSS `selector` 中二选一。引用绑定端口、标签页、文档和节点，最长有效两分钟，重新观察同一标签页会替换旧引用。收到 `STALE_REF` 后须重新观察，不会自动回退到选择器。
+
+先调用 `cua_browser_pages`，把目标页的 `targetId`（不是列表序号）传给 `observe`、`goto`、`fill`、`click`、`key`、`read` 或 `screenshot`。指定 ID 时只做精确匹配，失效返回 `TARGET_CLOSED`，不回退到 `tab`。未传 ID 时，`tab` 按 URL 子串匹配，忽略大小写且必须唯一；两者都省略时只允许有一个页面。若收到 `AMBIGUOUS_TAB`（多页匹配）或 `TAB_NOT_FOUND`（未找到），请重新列页并选定 ID。
 
 ## 桌面进度卡
 

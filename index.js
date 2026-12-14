@@ -1,5 +1,6 @@
+import { browserRefs } from './lib/browser-observe.js'
 import { monitor, withInput } from './lib/arbiter.js'
-import { guard, ok, refused as fail, verified, dispatched, mismatch } from './lib/receipt.js'
+import { guard, ok, refusal, refused as fail, verified, dispatched, mismatch } from './lib/receipt.js'
 import { randomUUID } from 'node:crypto'
 import { elementReceipt, requestAtspi } from './lib/atspi.js'
 import { createProgress } from './lib/progress.js'
@@ -543,23 +544,53 @@ export function apply(ctx) {
     }),
   })
 
+  const refs = browserRefs()
+  const ELEMENT_PARAMS = {
+    ...TAB_PARAMS,
+    selector: { type: 'string', description: '唯一 CSS 选择器，与 ref 二选一。' },
+    ref: { type: 'string', description: 'cua_browser_observe 返回的短期控件引用，失效时须重新观察。' },
+  }
+
+  async function withElement(args, exec, fn) {
+    if (args.ref === undefined && typeof args.selector === 'string' && args.selector.trim()) {
+      return withTab(args, exec, c => fn(c, args.selector))
+    }
+    if (args.selector !== undefined || typeof args.ref !== 'string') {
+      throw refusal('Provide exactly one selector or ref.')
+    }
+    const { snapshot } = refs.lookup(args)
+    return withTab({ ...args, port: snapshot.port, targetId: snapshot.targetId }, exec,
+      async c => fn(c, await refs.resolve(c, args)))
+  }
+
+  register({
+    name: 'cua_browser_observe',
+    description: '读取主文档控件的角色、名称、状态及短期 ref。可将 ref 交给 click 或 fill，不返回输入框的值。',
+    parameters: {
+      ...TAB_PARAMS,
+      limit: { type: 'integer', description: '返回控件数上限 1–200，默认 100。' },
+    },
+    output: OUT,
+    execute: guard(async (args, exec) => withTab(args, exec, async c => {
+      const limit = Math.max(1, Math.min(200, args.limit ?? 100))
+      return ok(JSON.stringify(await refs.observe(c, limit)))
+    })),
+  })
+
   register({
     name: 'cua_browser_fill',
     description:
-      '仅填写唯一、可见、中心未遮挡且成功聚焦的可编辑输入框。走 Input.insertText，中文/emoji 直接写入，' +
+      '仅填写 ref 或 CSS selector 唯一匹配、可见、中心未遮挡且成功聚焦的可编辑输入框。走 Input.insertText，中文/emoji 直接写入，' +
       '不经过输入法、不占用剪贴板，回执不含原文。',
     parameters: {
-      selector: { type: 'string', required: true, description: 'CSS selector，如 "#sb_form_q"。' },
       text: { type: 'string', required: true, description: '要填入的文本（任意 Unicode）。' },
-      ...TAB_PARAMS,
+      ...ELEMENT_PARAMS,
     },
     output: OUT,
     execute: guard(async (args, exec) => {
-      const val = await withTab(args, exec, async (c) => {
-        await c.fill(args.selector, args.text)
-        return c.evaluate(
-          `(() => { const e = document.querySelector(${JSON.stringify(args.selector)});
-            return e ? e.value : null; })()`)
+      const val = await withElement(args, exec, async (c, target) => {
+        await c.fill(target, args.text)
+        return c.readField(target)
       })
       // 闭环：读回值必须与写入一致，否则就是没进框（比如元素是只读的或被遮挡层接管）
       if (val === null) return dispatched('Input sent; field missing during verification.', false)
@@ -571,22 +602,21 @@ export function apply(ctx) {
   register({
     name: 'cua_browser_click',
     description:
-      '仅点击 CSS selector 唯一匹配、可见、启用且中心未遮挡的元素。发的是真实鼠标事件（dispatchMouseEvent + 元素中心点），' +
+      '仅点击 ref 或 CSS selector 唯一匹配、可见、启用且中心未遮挡的元素。发的是真实鼠标事件（dispatchMouseEvent + 元素中心点），' +
       'DOM 变化仅作观察，不代表点击达成目的；取消后仍尝试释放已按下的按钮，重试前请重新观察。',
     parameters: {
-      selector: { type: 'string', required: true, description: 'CSS selector。' },
-      ...TAB_PARAMS,
+      ...ELEMENT_PARAMS,
     },
     output: OUT,
     execute: guard(async (args, exec) => {
       const v = await import('./lib/verify.js')
-      const j = await withTab(args, exec, async (c) => {
+      const j = await withElement(args, exec, async (c, target) => {
         await c.watchBegin()
-        await c.click(args.selector)
+        await c.click(target)
         await c.delay(350)
         return v.judgeDom(await c.watchRead())
       })
-      return dispatched(`Clicked ${args.selector}\nVerify: ${line(j)}`)
+      return dispatched(`Clicked ${args.selector ?? args.ref}\nVerify: ${line(j)}`)
     }),
   })
 

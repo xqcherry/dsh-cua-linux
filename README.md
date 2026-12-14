@@ -32,6 +32,7 @@ AT-SPI tools additionally use system Python 3 with GObject and AT-SPI bindings (
 | `cua_linux_scroll` | Wheel, vertical or horizontal |
 | `cua_browser_launch` | Start a Chromium with `--remote-debugging-port` on an isolated profile |
 | `cua_browser_pages` | List page targets with their `targetId` |
+| `cua_browser_observe` | List main-document controls with short-lived references |
 | `cua_browser_goto` | Navigate and wait for quiescence |
 | `cua_browser_fill` | Fill a field through `Input.insertText` — CJK and emoji land directly, no IME, no clipboard |
 | `cua_browser_click` | Real mouse events at the element's centre (`dispatchMouseEvent`, not `el.click()`) |
@@ -43,7 +44,9 @@ AT-SPI tools additionally use system Python 3 with GObject and AT-SPI bindings (
 
 ### Selecting a browser tab
 
-Run `cua_browser_pages` and pass the page’s `targetId` (not its list number) to `goto`, `fill`, `click`, `key`, `read` or `screenshot`. An exact ID takes precedence over `tab`; a missing ID returns `TARGET_CLOSED` without fallback. Without an ID, the case-insensitive URL substring `tab` must match exactly one page. Omit both only when there is one page. On `AMBIGUOUS_TAB` or `TAB_NOT_FOUND`, list pages again and select an ID.
+Use `cua_browser_observe` to list main-document controls by role, accessible name and state. It returns up to 100 by default (`limit`: 1–200), without field values. Pass exactly one `ref` or CSS `selector` to click or fill. A reference binds the current port, target, document and node for up to two minutes. A new observation of that tab replaces its references. On `STALE_REF`, observe again; there is no selector fallback.
+
+Run `cua_browser_pages` and pass the page’s `targetId` (not its list number) to `observe`, `goto`, `fill`, `click`, `key`, `read` or `screenshot`. An exact ID takes precedence over `tab`; a missing ID returns `TARGET_CLOSED` without fallback. Without an ID, the case-insensitive URL substring `tab` must match exactly one page. Omit both only when there is one page. On `AMBIGUOUS_TAB` or `TAB_NOT_FOUND`, list pages again and select an ID.
 
 `cua_browser_goto` checks the navigation response, waits for a stable, complete document and compares the actual URL to the normalized destination. A redirect or timeout is not confirmed; inspect the reported URL before retrying.
 
