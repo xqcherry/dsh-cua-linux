@@ -1,6 +1,6 @@
 # dsh-cua-linux 分阶段改进路线图
 
-2026-12-15 · 状态：阶段 2 进行中 · 下一项：隔离会话让行实验
+2026-12-15 · 状态：阶段 2 进行中 · 下一项：X11 输入让行
 
 目标：让 DeepSeek Harness 在 Linux Mint / Cinnamon 的 X11 桌面上选对目标、及时停手、如实报告结果。已有工具能解决的问题，优先修好，不另加工具。
 
@@ -8,7 +8,7 @@
 
 1. 在本仓库阅读 [AGENTS.md](AGENTS.md)，记录当前分支与 HEAD。Linux 实现需要包含依赖 x11 的 package.json 和插件入口 index.js。制定计划时当前分支只有 Windows MCP 源码；若仍缺 Linux 入口，先确认源码接入方式，不直接把本路线图套到 Win32 模块上。
 2. 对照[上游审阅基线 0.3.0 / c5acb6f](https://github.com/ethanrise/dsh-cua-linux/tree/c5acb6fba94363c4d4391f0d566b9a2f7e88c040)核对本阶段代码、测试及 BACKLOG。记录 fork 的 HEAD；已修复项直接标明证据，不重复做。下文是上游静态审阅结论，非 fork 实测。
-3. 下一次只做 **阶段 2 隔离会话让行实验**。每次完成一个可独立验收的小改动，更新本文末尾交接记录及涉及的工具说明。后续阶段不是一次性施工清单。
+3. 下一次只做 **阶段 2 X11 输入让行**。每次完成一个可独立验收的小改动，更新本文末尾交接记录及涉及的工具说明。后续阶段不是一次性施工清单。
 4. 目标环境（用户提供）：DSH 0.3.0-rc.2，DISPLAY=:0，已有 python3-gi、gir1.2-atspi-2.0。不要把系统已装依赖等同于宿主进程可用。
 
 ## 排序原则
@@ -75,3 +75,4 @@
 | 2026-12-15 | 200f5ad | 阶段 2 统一回执：按调用隔离派发状态，进度卡直接取状态，像素和 DOM 变化不作成功判据。6 个相关测试文件 34 项通过，含并发断线、部分输入和动画 | 未实测进度卡；下一步 AT-SPI 读回和导航判定 |
 | 2026-12-15 | 2fe3072 | 阶段 2 导航：检查 errorText、稳定等待和完整落地 URL。tests/navigation.test.mjs 5 项通过；独立 Chromium 实测注册入口导航到空白页 | 下一步 AT-SPI 读回和控件状态 |
 | 2026-12-15 | a2fc62d | 阶段 2 AT-SPI：区分读回匹配、不匹配、不可用和请求无回执；动作可用 expectState 核对控件状态。python3 -B tests/atspi_test.py 3 项模拟通过，npm run check 与 npm test 49 项通过 | 未实测真实 AT-SPI 应用；下一步隔离 Cinnamon 会话验证 XTEST 对空闲时间的影响 |
+| 2026-12-15 | 1941563 | scripts/isolated-cinnamon.sh 在私有 Xvfb + Cinnamon 下测到 XTEST 移动使 XScreenSaver 空闲从 2931 降到 50 ms，Shift 从 1052 降到 50 ms；XI2 可识别合成输入设备 | 不能逐字符等空闲；下一步操作前等空闲，过程中监测其他输入 |

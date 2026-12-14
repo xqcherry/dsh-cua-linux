@@ -1,0 +1,46 @@
+#!/bin/bash
+# Opt-in integration check. Requires Xvfb, Cinnamon, xauth and dbus-run-session.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+private=$(mktemp -d)
+export HOME="$private" DISPLAY=":$((1000 + RANDOM))"
+export XAUTHORITY="$private/.Xauthority" XDG_RUNTIME_DIR="$private/run"
+cleanup() {
+  if [[ -n ${server:-} ]]; then
+    kill "$server" 2>/dev/null || true
+    wait "$server" || true
+  fi
+  rm -rf -- "$private"
+}
+trap cleanup EXIT
+mkdir -m700 "$XDG_RUNTIME_DIR"
+test ! -e "/tmp/.X11-unix/X${DISPLAY#:}"
+touch "$XAUTHORITY"
+xauth add "$DISPLAY" . "$(mcookie)"
+Xvfb "$DISPLAY" -screen 0 1024x768x24 -auth "$XAUTHORITY" -nolisten tcp -noreset &
+server=$!
+for i in {1..50}; do
+  kill -0 "$server"
+  if xdpyinfo >/dev/null 2>&1; then break; fi
+  sleep .1
+done
+kill -0 "$server"
+sed "/standard_session_servicedirs/d" /usr/share/dbus-1/session.conf > "$private/bus.conf"
+env -i PATH="$PATH" HOME="$HOME" DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" \
+  XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=X-Cinnamon \
+  LIBGL_ALWAYS_SOFTWARE=1 LANG=C.UTF-8 CUA_PRIVATE_DISPLAY="$DISPLAY" \
+  dbus-run-session --config-file="$private/bus.conf" -- bash -ec '
+    cinnamon --replace >"$HOME/cinnamon.log" 2>&1 &
+    wm=$!
+    trap "kill -KILL $wm 2>/dev/null || true; wait $wm || true" EXIT
+    for i in {1..100}; do
+      kill -0 "$wm"
+      if xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id #"; then
+        sleep 2
+        node scripts/check-idle.mjs
+        exit
+      fi
+      sleep .1
+    done
+    exit 1
+  '
