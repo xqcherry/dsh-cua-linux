@@ -1,3 +1,4 @@
+import { receiptOf } from '../lib/receipt.js'
 import { apply } from '../index.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -72,6 +73,7 @@ test('registered type forwards cancellation through queue and reports partial di
   apply({ tools: { register(tool) { tools[tool.name] = tool } } })
   const out = await tools.cua_linux_type.execute({ text: 'ab' }, { signal })
   assert.equal(out.ok, false)
+  assert.deepEqual(receiptOf(out), { status: 'partial', dispatched: true, verified: null })
   assert.match(out.result, /CANCELLED; dispatched 1\/2/)
   assert.deepEqual(events, [[2, 8], [3, 8]])
 })

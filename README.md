@@ -49,6 +49,8 @@ Click and fill require one visible, enabled CSS match. After scrolling, its cent
 
 Type and fill receipts omit the input and read-back text. Desktop and browser screenshots use random temporary PNG names by default, create files with mode 0600 and never overwrite an existing path. Both can return image attachments to compatible models.
 
+**Action receipts.** The response remains `{ ok, result }`. A successful dispatch does not prove the intended effect. Pixel changes, animations, URL changes after a click and DOM mutations are observations only. The progress card distinguishes confirmed, dispatched, refused, partial and failed actions. Observe again before retrying interrupted input.
+
 ## Desktop workflow
 
 Keyboard input binds the initially focused X11 window even without `wid`. Typing preflights all printable ASCII against the keyboard map. A focus change stops further keys. Cancellation stops new keys, clicks and scroll steps while releasing held inputs. Check partial dispatch counts before retrying.

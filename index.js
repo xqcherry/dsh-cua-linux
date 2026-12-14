@@ -1,3 +1,4 @@
+import { guard, ok, refused as fail, verified, dispatched, mismatch } from './lib/receipt.js'
 import { randomUUID } from 'node:crypto'
 import { requestAtspi } from './lib/atspi.js'
 import { createProgress } from './lib/progress.js'
@@ -26,20 +27,6 @@ const OUT = {
     },
   },
   render: (_args, value) => [{ type: 'text', text: value.result }],
-}
-
-const ok = (result) => ({ ok: true, result })
-const fail = (result) => ({ ok: false, result })
-
-/** 统一包一层：把异常变成 ok:false，而不是把栈抛给模型。 */
-const guard = (fn) => async (args, exec) => {
-  try {
-    return await fn(args || {}, exec)
-  } catch (err) {
-    const message = err?.message || String(err)
-    if (args?.text && message.includes(args.text)) return fail('✗ Input error. Check the target before retrying.')
-    return fail(`✗ ${message}`)
-  }
 }
 
 function fmtWindow(w) {
@@ -190,8 +177,8 @@ export function apply(ctx) {
         operation: args.text === undefined ? 'action' : 'set_text',
         window, node, limit: snapshot.limit, action: args.action, text: args.text,
       }, exec?.signal)
-      return ok(result.verified ? 'Text updated and read-back matches.'
-        : 'Action dispatched; observe the window to confirm the intended result.')
+      return result.verified ? verified('Text updated and read-back matches.')
+        : dispatched('Action dispatched; observe the window to confirm the intended result.')
     }),
   })
 
@@ -256,7 +243,7 @@ export function apply(ctx) {
     execute: desktopGuard(async ({ wid }, exec) => {
       const x = await x11()
       await x.ensureOnTop(wid, exec?.signal)
-      return ok(`Window wid=${wid} has keyboard focus.`)
+      return verified(`Window wid=${wid} has keyboard focus.`)
     }),
   })
 
@@ -343,7 +330,7 @@ export function apply(ctx) {
           signal: exec?.signal,
           onPointer: (point) => progress.pointer(point, true),
         }))
-      return ok(`Clicked 0x${Number(args.wid).toString(16)} at (${args.x},${args.y}) button=${args.button || 1} count=${args.count || 1}\nVerify: ${line(j)}`)
+      return dispatched(`Clicked 0x${Number(args.wid).toString(16)} at (${args.x},${args.y}) button=${args.button || 1} count=${args.count || 1}\nVerify: ${line(j)}`)
     }),
   })
 
@@ -362,7 +349,7 @@ export function apply(ctx) {
       const j = await actVerifiedVisual({ wid: args.wid }, async (X) => {
         await X.pressKey(args.combo, args.wid, exec?.signal, checkFocus)
       })
-      return ok(`Sent key: ${args.combo}\nVerify: ${line(j)}`)
+      return dispatched(`Sent key: ${args.combo}\nVerify: ${line(j)}`)
     }),
   })
 
@@ -387,7 +374,7 @@ export function apply(ctx) {
       const j = await actVerifiedVisual({ wid: args.wid }, async (X) => {
         await X.typeAscii(text, args.wid, exec?.signal, checkFocus)
       })
-      return ok(`Typed ${text.length} character(s)\nVerify: ${line(j)}`)
+      return dispatched(`Typed ${text.length} character(s)\nVerify: ${line(j)}`)
     }),
   })
 
@@ -403,7 +390,7 @@ export function apply(ctx) {
       const checkFocus = await (await x11()).bindFocus(wid)
       const { paste } = await import('./lib/clipboard.js')
       const j = await actVerifiedVisual({ wid }, () => paste(wid, text, exec?.signal, checkFocus))
-      return ok(`Paste shortcut sent to window.\nVerify: ${line(j)}`)
+      return dispatched(`Paste shortcut sent to window.\nVerify: ${line(j)}`)
     }),
   })
 
@@ -435,7 +422,7 @@ export function apply(ctx) {
           signal: exec?.signal,
           onPointer: (point) => progress.pointer(point, false),
         }))
-      return ok(`Scrolled 0x${Number(args.wid).toString(16)} at (${args.x},${args.y}) by ${args.notches || 3} notch(es)\nVerify: ${line(j)}`)
+      return dispatched(`Scrolled 0x${Number(args.wid).toString(16)} at (${args.x},${args.y}) by ${args.notches || 3} notch(es)\nVerify: ${line(j)}`)
     }),
   })
   // ================= M2：Chromium CDP 通道 =================
@@ -483,7 +470,7 @@ export function apply(ctx) {
       }
       const proc = await m.launch({ port, signal: exec?.signal, url: args.url || 'about:blank', headless: !!args.headless })
       await m.waitReady(port, 25000, exec?.signal)
-      return ok(`Launched Chromium: pid=${proc.pid} port=${port}\nURL: ${args.url || 'about:blank'}`)
+      return verified(`Launched Chromium: pid=${proc.pid} port=${port}\nURL: ${args.url || 'about:blank'}`)
     }),
   })
 
@@ -520,7 +507,7 @@ export function apply(ctx) {
       const landed = r?.url || ''
       const host = (() => { try { return new URL(args.url).host } catch { return '' } })()
       const okHost = host ? landed.includes(host) : true
-      return ok(`Navigated to ${args.url}\nLanded on: ${landed}${okHost ? '' : ' ⚠ host differs from the target'}\nTitle: ${r?.title || '(empty)'}`)
+      return dispatched(`Navigated to ${args.url}\nLanded on: ${landed}${okHost ? '' : ' ⚠ host differs from the target'}\nTitle: ${r?.title || '(empty)'}`)
     }),
   })
 
@@ -543,9 +530,9 @@ export function apply(ctx) {
             return e ? e.value : null; })()`)
       })
       // 闭环：读回值必须与写入一致，否则就是没进框（比如元素是只读的或被遮挡层接管）
-      if (val === null) return fail('✗ Input sent; field missing during verification. Observe again before retrying.')
-      if (val !== String(args.text)) return fail('✗ Input sent; read-back mismatch. Observe again before retrying.')
-      return ok('Filled field\nVerify: ✓ read-back matches')
+      if (val === null) return dispatched('Input sent; field missing during verification.', false)
+      if (val !== String(args.text)) return mismatch('Input sent; read-back mismatch.')
+      return verified('Filled field\nVerify: ✓ read-back matches')
     }),
   })
 
@@ -553,7 +540,7 @@ export function apply(ctx) {
     name: 'cua_browser_click',
     description:
       '仅点击 CSS selector 唯一匹配、可见、启用且中心未遮挡的元素。发的是真实鼠标事件（dispatchMouseEvent + 元素中心点），' +
-      '会触发 pointerdown/mousedown/up；取消后仍尝试释放已按下的按钮，重试前请重新观察。',
+      'DOM 变化仅作观察，不代表点击达成目的；取消后仍尝试释放已按下的按钮，重试前请重新观察。',
     parameters: {
       selector: { type: 'string', required: true, description: 'CSS selector。' },
       ...TAB_PARAMS,
@@ -567,7 +554,7 @@ export function apply(ctx) {
         await c.delay(350)
         return v.judgeDom(await c.watchRead())
       })
-      return ok(`Clicked ${args.selector}\nVerify: ${line(j)}`)
+      return dispatched(`Clicked ${args.selector}\nVerify: ${line(j)}`)
     }),
   })
 
@@ -587,7 +574,7 @@ export function apply(ctx) {
         await c.delay(400)
         return v.judgeDom(await c.watchRead())
       })
-      return ok(`Sent key: ${args.key}\nVerify: ${line(j)}`)
+      return dispatched(`Sent key: ${args.key}\nVerify: ${line(j)}`)
     }),
   })
 

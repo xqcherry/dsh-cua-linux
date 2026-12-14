@@ -16,17 +16,17 @@ test('diffRGBA：阈值吃掉抗锯齿噪声', () => {
   assert.equal(diffRGBA(a, b, 8).changed, 0)
 })
 
-test('judgeVisual：有变化判 verified，无变化给出可读原因', () => {
-  assert.equal(judgeVisual({ changed: 50, total: 100, ratio: 0.5 }).verified, true)
+test('judgeVisual：变化仅作观察，无变化给出可读原因', () => {
+  assert.equal(judgeVisual({ changed: 50, total: 100, ratio: 0.5 }).verified, null)
   const j = judgeVisual({ changed: 0, total: 100, ratio: 0 })
-  assert.equal(j.verified, false)
+  assert.equal(j.verified, null)
   assert.match(j.text, /did not change/)
 })
 
 test('judgeDom：导航优先，其次突变数', () => {
-  assert.equal(judgeDom({ urlChanged: true, mutations: 0, url: 'x' }).verified, true)
-  assert.equal(judgeDom({ urlChanged: false, mutations: 3, url: 'x' }).verified, true)
-  assert.equal(judgeDom({ urlChanged: false, mutations: 0, url: 'x' }).verified, false)
+  assert.equal(judgeDom({ urlChanged: true, mutations: 0, url: 'x' }).verified, null)
+  assert.equal(judgeDom({ urlChanged: false, mutations: 3, url: 'x' }).verified, null)
+  assert.equal(judgeDom({ urlChanged: false, mutations: 0, url: 'x' }).verified, null)
 })
 
 test('diffRGBA：box 模式只比指定区域', () => {
@@ -47,13 +47,13 @@ test('judgeStability：区域本身在动时判为不稳定', () => {
   assert.equal(judgeStability({ changed: 0, total: 100, ratio: 0 }).stable, true)
 })
 
-test('judgeTwoTier：区域没变但整窗变 → 仍算生效并说明原因', () => {
+test('judgeTwoTier：区域没变但整窗变 → 不判生效并说明原因', () => {
   const j = judgeTwoTier({
     noise: 0,
     signal: { changed: 0, total: 100, ratio: 0 },
     window: { changed: 30, total: 100, ratio: 0.3 },
   })
-  assert.equal(j.verified, true)
+  assert.equal(j.verified, null)
   assert.match(j.text, /elsewhere/)
 })
 
