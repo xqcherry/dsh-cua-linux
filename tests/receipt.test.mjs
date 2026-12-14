@@ -1,3 +1,4 @@
+import { elementReceipt } from '../lib/atspi.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { apply } from '../index.js'
@@ -39,4 +40,22 @@ test('browser click followed by unrelated mutations is not verified', async t =>
   assert.equal(receiptOf(out).status, 'dispatched')
   assert.doesNotMatch(out.result, /✓/)
   assert.match(out.result, /500/)
+})
+
+test('AT-SPI distinguishes matching, mismatching, unreadable and unacknowledged actions', async () => {
+  const execute = guard(args => elementReceipt(args.response, args))
+  for (const input of [{ text: 'private' }, { action: 'click', expectState: 'selected' }]) {
+    for (const [value, status, pattern] of [
+      [true, 'verified', /matches/], [false, 'failed', /mismatch/], [null, 'dispatched', /unavailable/],
+    ]) {
+      const out = await execute({ ...input, response: { dispatched: true, verified: value } })
+      assert.equal(out.ok, value === true)
+      assert.deepEqual(receiptOf(out), { status, verified: value, dispatched: true })
+      assert.match(out.result, pattern)
+      assert.doesNotMatch(out.result, /private/)
+    }
+    const unknown = await execute({ ...input, response: { dispatched: null } })
+    assert.equal(receiptOf(unknown).dispatched, null)
+    assert.match(unknown.result, /Observe before retrying/)
+  }
 })

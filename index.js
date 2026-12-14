@@ -1,6 +1,6 @@
 import { guard, ok, refused as fail, verified, dispatched, mismatch } from './lib/receipt.js'
 import { randomUUID } from 'node:crypto'
-import { requestAtspi } from './lib/atspi.js'
+import { elementReceipt, requestAtspi } from './lib/atspi.js'
 import { createProgress } from './lib/progress.js'
 
 // Linux desktop control through AT-SPI and X11, with a separate Chromium CDP path.
@@ -158,11 +158,16 @@ export function apply(ctx) {
       snapshot: { type: 'string', required: true, description: 'Snapshot from cua_linux_observe.' },
       element: { type: 'integer', required: true, description: 'Element id in that snapshot.' },
       action: { type: 'string', description: 'Exact action name from the observation.' },
+      expectState: { type: 'string', description: 'Optional action postcondition: checked, selected or focused. Read back once; no automatic retry.' },
       text: { type: 'string', description: 'Replacement text. Provide either action or text.' },
     },
     output: OUT,
     execute: desktopGuard(async (args, exec) => {
       if ((args.action === undefined) === (args.text === undefined)) return fail('Provide either action or text.')
+      if (args.expectState !== undefined && (args.action === undefined ||
+          !['checked', 'selected', 'focused'].includes(args.expectState))) {
+        return fail('expectState requires an action and must be checked, selected or focused.')
+      }
       const snapshot = snapshots.get(args.wid)
       const node = snapshot?.nodes[args.element - 1]
       if (!node || snapshot.id !== args.snapshot || snapshot.expires < Date.now()) {
@@ -175,10 +180,9 @@ export function apply(ctx) {
       snapshots.delete(args.wid)
       const result = await requestAtspi({
         operation: args.text === undefined ? 'action' : 'set_text',
-        window, node, limit: snapshot.limit, action: args.action, text: args.text,
+        window, node, limit: snapshot.limit, action: args.action, text: args.text, expectState: args.expectState,
       }, exec?.signal)
-      return result.verified ? verified('Text updated and read-back matches.')
-        : dispatched('Action dispatched; observe the window to confirm the intended result.')
+      return elementReceipt(result, args)
     }),
   })
 

@@ -58,7 +58,7 @@ Type and fill receipts omit the input and read-back text. Desktop and browser sc
 Keyboard input binds the initially focused X11 window even without `wid`. Typing preflights all printable ASCII against the keyboard map. A focus change stops further keys. Cancellation stops new keys, clicks and scroll steps while releasing held inputs. Check partial dispatch counts before retrying.
 
 1. List windows with `cua_linux_windows`, then observe the chosen window with `cua_linux_observe`.
-2. Pass the returned snapshot and element ID to `cua_linux_element`. Observe again after dispatch. Text replacement reports whether read-back matched.
+2. Pass the returned snapshot and element ID to `cua_linux_element`. Observe again after dispatch. Text replacement distinguishes a match, a mismatch and unavailable read-back. For actions, optionally set `expectState` to `checked`, `selected` or `focused` for a single post-action check. An unavailable or delayed result does not trigger another action.
 3. If the window or control is unavailable through AT-SPI, take a screenshot. Image-capable DSH routes with an attachment store can receive the PNG directly. Coordinate actions check the actual pointer target. For keyboard actions pass `wid` to require the target to have focus.
 4. X11 samples post-action pixels for up to 400 ms of scheduled waits. Changes are observations and may come from animations. Confirm the intended result before repeating an action.
 

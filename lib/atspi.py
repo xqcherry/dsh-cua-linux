@@ -103,24 +103,54 @@ def execute(request):
         text = request["text"]
         if not current["editable"] or not node.get_text_iface():
             raise ValueError("The element has no readable editable text interface.")
-        if not node.get_editable_text_iface().set_text_contents(text):
-            raise ValueError("The application rejected the text update.")
+        try:
+            accepted = node.get_editable_text_iface().set_text_contents(text)
+        except Exception:
+            return {"dispatched": None}
+        if not accepted:
+            return {"dispatched": True, "rejected": True}
         try:
             reader = node.get_text_iface()
             count = reader.get_character_count()
-            verified = count == len(text) and reader.get_text(0, count) == text
+            if count < 0:
+                verified = None
+            elif count != len(text):
+                verified = False
+            else:
+                actual = reader.get_text(0, count)
+                verified = None if actual is None else actual == text
         except Exception:
-            verified = False
+            verified = None
         return {"dispatched": True, "verified": verified}
     action = request["action"]
     if action not in current["actions"]:
         raise ValueError("Choose an action from the current observation.")
-    if not node.get_action_iface().do_action(current["actions"].index(action)):
-        raise ValueError("The application rejected the action. Observe the window before retrying.")
-    return {"dispatched": True}
+    expected_state = request.get("expectState")
+    flags = {"checked": Atspi.StateType.CHECKED, "selected": Atspi.StateType.SELECTED,
+             "focused": Atspi.StateType.FOCUSED}
+    if expected_state is not None and expected_state not in flags:
+        raise ValueError("Unsupported expected state.")
+    try:
+        accepted = node.get_action_iface().do_action(current["actions"].index(action))
+    except Exception:
+        return {"dispatched": None}
+    if not accepted:
+        return {"dispatched": True, "rejected": True}
+    if expected_state is None:
+        return {"dispatched": True}
+    try:
+        node.clear_cache()
+        states = node.get_state_set()
+        verified = None if states.contains(Atspi.StateType.DEFUNCT) else states.contains(flags[expected_state])
+    except Exception:
+        verified = None
+    return {"dispatched": True, "verified": verified}
 
 
-try:
-    print(json.dumps(execute(json.load(sys.stdin))))
-except Exception as error:
-    print(json.dumps({"error": str(error)}))
+if __name__ == "__main__":
+    try:
+        print(json.dumps(execute(json.load(sys.stdin))))
+    except ValueError as error:
+        print(json.dumps({"error": str(error), "refused": True}))
+    except Exception:
+        print(json.dumps({"error": "AT-SPI could not inspect the target."}))
