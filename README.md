@@ -31,13 +31,17 @@ AT-SPI tools additionally use system Python 3 with GObject and AT-SPI bindings (
 | `cua_linux_type` | ASCII text via XTEST. Non-ASCII is refused explicitly — XTEST cannot produce an IME commit |
 | `cua_linux_scroll` | Wheel, vertical or horizontal |
 | `cua_browser_launch` | Start a Chromium with `--remote-debugging-port` on an isolated profile |
-| `cua_browser_pages` | List page targets |
+| `cua_browser_pages` | List page targets with their `targetId` |
 | `cua_browser_goto` | Navigate and wait for quiescence |
 | `cua_browser_fill` | Fill a field through `Input.insertText` — CJK and emoji land directly, no IME, no clipboard |
 | `cua_browser_click` | Real mouse events at the element's centre (`dispatchMouseEvent`, not `el.click()`) |
 | `cua_browser_key` | Enter / Tab / Escape / Backspace / arrows |
 | `cua_browser_read` | `innerText` of a selector, or the whole body |
 | `cua_browser_screenshot` | PNG through the render pipeline; works while the window is hidden |
+
+### Selecting a browser tab
+
+Run `cua_browser_pages` and pass the page’s `targetId` (not its list number) to `goto`, `fill`, `click`, `key`, `read` or `screenshot`. An exact ID takes precedence over `tab`; a missing ID returns `TARGET_CLOSED` without fallback. Without an ID, the case-insensitive URL substring `tab` must match exactly one page. Omit both only when there is one page. On `AMBIGUOUS_TAB` or `TAB_NOT_FOUND`, list pages again and select an ID.
 
 ## Desktop workflow
 

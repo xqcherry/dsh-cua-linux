@@ -435,7 +435,7 @@ export function apply(ctx) {
     const port = Number(args.port) || 9222
     const c = new m.Cdp(port)
     try {
-      const tab = await c.attach(args.tab || null)
+      const tab = await c.attach(args.tab, args.targetId)
       return await fn(c, tab)
     } finally {
       c.close()
@@ -443,7 +443,11 @@ export function apply(ctx) {
   }
 
   const PORT_PARAM = { type: 'integer', description: '可选：Chromium 调试端口，默认 9222。' }
-  const TAB_PARAM = { type: 'string', description: '可选：按 URL 子串选 tab，缺省取第一个。' }
+  const TAB_PARAMS = {
+    port: PORT_PARAM,
+    targetId: { type: 'string', description: '可选：精确匹配 cua_browser_pages 返回的 targetId，优先于 tab，失效不回退。' },
+    tab: { type: 'string', description: '可选：未传 targetId 时按 URL 子串匹配（忽略大小写），必须唯一；两者都省略时只能有一个页面。' },
+  }
 
   register({
     name: 'cua_browser_launch',
@@ -471,7 +475,7 @@ export function apply(ctx) {
 
   register({
     name: 'cua_browser_pages',
-    description: '列出调试端口上的所有页面（标题 + URL），用于选择目标 tab。只读。',
+    description: '列出调试端口上的所有页面（targetId + 标题 + URL），用于选择目标 tab。只读。',
     parameters: { port: PORT_PARAM },
     output: OUT,
     execute: guard(async (args) => {
@@ -480,7 +484,7 @@ export function apply(ctx) {
       const c = new m.Cdp(port)
       const tabs = await c.listTabs()
       if (!tabs.length) return ok('（没有页面）')
-      return ok(tabs.map((t, i) => `${i + 1}. ${t.title || '(无标题)'} — ${t.url}`).join('\n'))
+      return ok(tabs.map((t, i) => `${i + 1}. targetId=${t.id} ${t.title || '(无标题)'} — ${t.url}`).join('\n'))
     }),
   })
 
@@ -489,7 +493,7 @@ export function apply(ctx) {
     description: '在指定 tab 内导航到 URL，并等到 document.readyState 为 complete。',
     parameters: {
       url: { type: 'string', required: true, description: '目标地址。' },
-      port: PORT_PARAM, tab: TAB_PARAM,
+      ...TAB_PARAMS,
     },
     output: OUT,
     execute: guard(async (args) => {
@@ -514,7 +518,7 @@ export function apply(ctx) {
     parameters: {
       selector: { type: 'string', required: true, description: 'CSS selector，如 "#sb_form_q"。' },
       text: { type: 'string', required: true, description: '要填入的文本（任意 Unicode）。' },
-      port: PORT_PARAM, tab: TAB_PARAM,
+      ...TAB_PARAMS,
     },
     output: OUT,
     execute: guard(async (args) => {
@@ -540,7 +544,7 @@ export function apply(ctx) {
       '会触发 pointerdown/mousedown/up，比 el.click() 更接近人手；坐标是视口坐标。',
     parameters: {
       selector: { type: 'string', required: true, description: 'CSS selector。' },
-      port: PORT_PARAM, tab: TAB_PARAM,
+      ...TAB_PARAMS,
     },
     output: OUT,
     execute: guard(async (args) => {
@@ -560,7 +564,7 @@ export function apply(ctx) {
     description: '向当前页面发送按键：Enter / Tab / Escape / Backspace / ArrowUp / ArrowDown。',
     parameters: {
       key: { type: 'string', required: true, description: '按键名，如 "Enter"。' },
-      port: PORT_PARAM, tab: TAB_PARAM,
+      ...TAB_PARAMS,
     },
     output: OUT,
     execute: guard(async (args) => {
@@ -581,7 +585,7 @@ export function apply(ctx) {
     parameters: {
       selector: { type: 'string', description: '可选：CSS selector，默认 body。' },
       maxChars: { type: 'integer', description: '可选：最多返回多少字符，默认 4000。' },
-      port: PORT_PARAM, tab: TAB_PARAM,
+      ...TAB_PARAMS,
     },
     output: OUT,
     execute: guard(async (args) => {
@@ -598,7 +602,7 @@ export function apply(ctx) {
       '页面截图写 PNG（走渲染管线，与窗口是否可见、是否被遮挡无关），返回路径。',
     parameters: {
       path: { type: 'string', description: '可选：输出路径，默认写到系统临时目录。' },
-      port: PORT_PARAM, tab: TAB_PARAM,
+      ...TAB_PARAMS,
     },
     output: OUT,
     execute: guard(async (args) => {

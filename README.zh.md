@@ -30,6 +30,10 @@ dsh plugin add ethanrise/dsh-cua-linux
 3. 控件缺失时，用 `cua_linux_screenshot` 截图并按坐标操作。截图前可用 `cua_linux_activate` 激活窗口并确认焦点，避免点击浏览器标签栏。支持图像且配置附件存储的 DSH 模型可以直接收到截图。点击和滚动会校验指针命中。键盘工具传入 `wid` 后会校验焦点。可用 `cua_linux_paste` 粘贴 Unicode，工具会替换系统剪贴板。
 4. X11 动作后会短时采样画面，有像素变化时提前返回。动画也会引起变化，继续操作前仍需确认实际结果。
 
+## 选择浏览器标签页
+
+先调用 `cua_browser_pages`，把目标页的 `targetId`（不是列表序号）传给 `goto`、`fill`、`click`、`key`、`read` 或 `screenshot`。指定 ID 时只做精确匹配，失效返回 `TARGET_CLOSED`，不回退到 `tab`。未传 ID 时，`tab` 按 URL 子串匹配，忽略大小写且必须唯一；两者都省略时只允许有一个页面。若收到 `AMBIGUOUS_TAB`（多页匹配）或 `TAB_NOT_FOUND`（未找到），请重新列页并选定 ID。
+
 ## 桌面进度卡
 
 在 X11 会话内调用 CUA 工具时，主显示器右上角会显示半透明卡片，包含会话标题、当前步骤和执行结果。需要指定总任务时，可让 Agent 先调用 `cua_linux_progress`，传入 `action: "start"` 和简短的 `task`。只有显式提供 `total` 才显示总步数，计数以插件工具调用为单位。DSH 会话结束后卡片短暂停留并收起，也可用 `action: "finish"` 报告最终结果。
