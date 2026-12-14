@@ -6,6 +6,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { apply } from '../index.js'
 import { Cdp } from '../lib/cdp.js'
 
 assert.ok(process.env.CUA_CHROME, 'Set CUA_CHROME to a Chromium executable')
@@ -64,6 +65,14 @@ try {
   } finally {
     input.close()
   }
+  const tools = {}
+  apply({ tools: { register(tool) { tools[tool.name] = tool } } })
+  const navigation = await tools.cua_browser_goto.execute({
+    targetId: c.target.id, port: c.port, url: 'about:blank',
+  })
+  assert.equal(navigation.ok, true, navigation.result)
+  assert.match(navigation.result, /Landed on: about:blank/)
+  console.log('PASS: registered goto confirmed blank destination')
   console.log('PASS: cancellation after keyDown releases Enter without char')
   console.log('PASS: Unicode replacement, scrolled child hit, five refusals with zero input events')
 } finally {

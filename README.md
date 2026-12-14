@@ -43,6 +43,8 @@ AT-SPI tools additionally use system Python 3 with GObject and AT-SPI bindings (
 
 Run `cua_browser_pages` and pass the page’s `targetId` (not its list number) to `goto`, `fill`, `click`, `key`, `read` or `screenshot`. An exact ID takes precedence over `tab`; a missing ID returns `TARGET_CLOSED` without fallback. Without an ID, the case-insensitive URL substring `tab` must match exactly one page. Omit both only when there is one page. On `AMBIGUOUS_TAB` or `TAB_NOT_FOUND`, list pages again and select an ID.
 
+`cua_browser_goto` checks the navigation response, waits for a stable, complete document and compares the actual URL to the normalized destination. A redirect or timeout is not confirmed; inspect the reported URL before retrying.
+
 Cancelling a CDP operation interrupts pending requests and polling. Keys and buttons already sent are released where the connection allows. Cancellation does not undo a dispatched action; inspect the page before retrying.
 
 Click and fill require one visible, enabled CSS match. After scrolling, its center must hit the element or a descendant. Fill also requires an editable text field that retains focus.

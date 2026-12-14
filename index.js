@@ -491,23 +491,28 @@ export function apply(ctx) {
 
   register({
     name: 'cua_browser_goto',
-    description: '在指定 tab 内导航到 URL，并等到 document.readyState 为 complete。',
+    description: '导航并检查协议错误、页面稳定性和实际 URL。重定向或等待超时后先重新观察。',
     parameters: {
       url: { type: 'string', required: true, description: '目标地址。' },
       ...TAB_PARAMS,
     },
     output: OUT,
     execute: guard(async (args, exec) => {
-      const r = await withTab(args, exec, async (c) => {
-        await c.navigate(args.url)
-        await c.settle({ timeoutMs: 12000 })
-        return c.evaluate('({ url: location.href, title: document.title })')
+      const target = URL.parse(args.url)
+      if (!target) return fail('Expected an absolute navigation URL.')
+      return withTab(args, exec, async (c) => {
+        const response = await c.navigate(target.href, { wait: false })
+        if (response.errorText) return mismatch(`Navigation failed: ${response.errorText}`)
+        if (response.isDownload) return dispatched('Navigation triggered a download.', false)
+        const settled = await c.settle({ timeoutMs: 12000 })
+        const page = await c.evaluate('({ url: location.href, title: document.title, ready: document.readyState })')
+        const evidence = `Landed on: ${page?.url || '(unknown)'}\nTitle: ${page?.title || '(empty)'}`
+        if (!settled) return dispatched(`Navigation timeout.\n${evidence}`, false)
+        if (page?.ready !== 'complete' || page.url !== target.href) {
+          return dispatched(`Requested destination not confirmed.\n${evidence}`, false)
+        }
+        return verified(evidence)
       })
-      // 闭环：实际落地的 URL 可能与请求的不同（重定向 / 登录墙 / 错误页）
-      const landed = r?.url || ''
-      const host = (() => { try { return new URL(args.url).host } catch { return '' } })()
-      const okHost = host ? landed.includes(host) : true
-      return dispatched(`Navigated to ${args.url}\nLanded on: ${landed}${okHost ? '' : ' ⚠ host differs from the target'}\nTitle: ${r?.title || '(empty)'}`)
     }),
   })
 
