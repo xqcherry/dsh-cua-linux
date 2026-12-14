@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { apply } from '../index.js'
-import { Cdp } from '../lib/cdp.js'
+import { Cdp, hasDebugPort } from '../lib/cdp.js'
 
 assert.ok(process.env.CUA_CHROME, 'Set CUA_CHROME to a Chromium executable')
 const profile = await mkdtemp(join(tmpdir(), 'cua-form-'))
@@ -24,6 +24,7 @@ try {
     await sleep(100)
   }
   assert.ok(c, 'No private browser endpoint')
+  assert.equal(await hasDebugPort(c.port), true)
   await c.attach()
   const html = `<input id="normal" value="old"><input readonly id="locked">
     <input id="redirect" onfocus="document.querySelector('#other').focus()"><input id="other">

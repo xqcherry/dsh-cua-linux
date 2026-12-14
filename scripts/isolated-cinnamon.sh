@@ -25,7 +25,11 @@ for i in {1..50}; do
   sleep .1
 done
 kill -0 "$server"
-sed "/standard_session_servicedirs/d" /usr/share/dbus-1/session.conf > "$private/bus.conf"
+mkdir "$private/services"
+if [[ -f /usr/share/dbus-1/services/org.a11y.Bus.service ]]; then
+  cp /usr/share/dbus-1/services/org.a11y.Bus.service "$private/services/"
+fi
+sed "s|<standard_session_servicedirs />|<servicedir>$private/services</servicedir>|" /usr/share/dbus-1/session.conf > "$private/bus.conf"
 env -i PATH="$PATH" HOME="$HOME" DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" \
   XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=X-Cinnamon \
   LIBGL_ALWAYS_SOFTWARE=1 LANG=C.UTF-8 CUA_PRIVATE_DISPLAY="$DISPLAY" \

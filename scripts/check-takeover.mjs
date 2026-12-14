@@ -16,6 +16,12 @@ try {
   await call(X, 'SetInputFocus', wid, 1)
   const tools = {}
   apply({ tools: { register(tool) { tools[tool.name] = tool } } })
+  const report = await tools.cua_linux_probe.execute({ cdpPorts: '1' })
+  assert.ok(report.ok, report.result)
+  console.log(report.result.split('### Verdict').at(-1))
+  for (const label of ['X11', 'XTEST', 'Input arbitration']) {
+    assert.ok(report.result.includes(label + ': available'))
+  }
   const type = text => tools.cua_linux_type.execute({ text, wid })
   let pressed = 0, released = 0, interrupt = false, first
   X.on('event', e => {

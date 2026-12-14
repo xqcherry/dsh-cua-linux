@@ -15,6 +15,11 @@ from gi.repository import GLib, Gtk, Pango
 if not Gtk.init_check()[0]:
     sys.exit(1)
 
+if sys.argv[1:] == ["--probe"]:
+    print("available")
+    sys.exit()
+
+
 def make_click_through(widget):
     target = widget.get_window()
     target.set_pass_through(True)

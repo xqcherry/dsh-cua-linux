@@ -19,7 +19,7 @@ AT-SPI tools additionally use system Python 3 with GObject and AT-SPI bindings (
 
 | Tool | What it does |
 |---|---|
-| `cua_linux_probe` | Read-only: session type, X11 sockets, XTEST, `/dev/uinput`, libei, external tools, open DevTools ports |
+| `cua_linux_probe` | Read-only: session type, X11 sockets, XTEST, `/dev/uinput`, libei, external tools, DevTools protocol and desktop helpers |
 | `cua_linux_windows` | Enumerate visible windows: id, WM_CLASS, title, position, size, stacking order |
 | `cua_linux_screenshot` | PNG of the whole screen or one window (root capture, cropped — child-window `GetImage` returns black under a compositor) |
 | `cua_linux_activate` | Bring the target window forward and confirm focus without clicking or switching browser tabs |
@@ -38,6 +38,8 @@ AT-SPI tools additionally use system Python 3 with GObject and AT-SPI bindings (
 | `cua_browser_key` | Enter / Tab / Escape / Backspace / arrows |
 | `cua_browser_read` | `innerText` of a selector, or the whole body |
 | `cua_browser_screenshot` | PNG through the render pipeline; works while the window is hidden |
+
+`cua_linux_probe` reports X11, XTEST, AT-SPI, CDP, the progress card and input arbitration separately as `available`, `unavailable` or `unknown`. A listening port alone is not CDP: the probe checks local DevTools version metadata. Helper initialization does not prove a particular app exposes controls or that the card is visible.
 
 ### Selecting a browser tab
 

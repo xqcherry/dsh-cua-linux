@@ -148,6 +148,13 @@ def execute(request):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--probe"]:
+        Atspi.set_timeout(600, 1200)
+        if Atspi.init() == 0 and Atspi.get_desktop(0) is not None:
+            print("available")
+        else:
+            print("unavailable")
+        sys.exit()
     try:
         print(json.dumps(execute(json.load(sys.stdin))))
     except ValueError as error:

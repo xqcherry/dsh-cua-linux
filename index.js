@@ -210,10 +210,7 @@ export function apply(ctx) {
   register({
     name: 'cua_linux_probe',
     description:
-      '探测本机 Linux 桌面当前可用的 computer-use 通道：会话类型（X11/Wayland）、' +
-      'X11 socket 与 XTEST 扩展是否可用、cua-driver 是否存在、uinput 是否可用、' +
-      '以及本机是否已有 Chromium 调试端口（用于 CDP 直控）。' +
-      '只读取环境信息，不点击、不输入、不修改任何状态。',
+      '分别报告 X11、XTEST、AT-SPI、CDP、进度卡和输入让行是否可用或未知。检查本地协议响应，不派发输入。',
     parameters: {
       cdpPorts: {
         type: 'string',
@@ -221,13 +218,13 @@ export function apply(ctx) {
       },
     },
     output: OUT,
-    execute: guard(async (args) => {
+    execute: guard(async (args, exec) => {
       const { probe } = await import('./lib/probe.js')
       const ports = String(args.cdpPorts || '9222,9333')
         .split(',')
         .map((s) => Number(s.trim()))
         .filter((n) => Number.isInteger(n) && n > 0 && n < 65536)
-      const report = await probe({ cdpPorts: ports })
+      const report = await probe({ cdpPorts: ports, signal: exec?.signal, progressEnabled: progress.available() })
       return ok(report.text)
     }),
   })
