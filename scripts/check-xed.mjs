@@ -43,6 +43,20 @@ try {
   const after = await observe({ ...filters, textLimit: 2 })
   const result = after.controls.find(n => n.focused)
   assert.ok(result?.text === '中文' && result.textTruncated)
+  const insert = await tools.cua_linux_input.execute({
+    wid, snapshot: after.snapshot, element: result.id, mode: 'insert', text: '追加🎨',
+  })
+  assert.ok(insert.ok, insert.result)
+  assert.match(insert.result, /read-back matches/)
+  const next = await observe({ ...filters, textLimit: 32 })
+  const field = next.controls.find(n => n.focused)
+  assert.ok(field.text.includes('追加🎨') && field.text.replace('追加🎨', '') === '中文🙂')
+  const replace = await tools.cua_linux_input.execute({
+    wid, snapshot: next.snapshot, element: field.id, mode: 'replace', text: '测试🌎',
+  })
+  assert.ok(replace.ok, replace.result)
+  assert.match(replace.result, /read-back matches/)
+  console.log('PASS: verified targeted insert and replace without clipboard')
   console.log('PASS: Xed filtered snapshot, Unicode replacement, stale ID refusal and bounded read-back')
 } finally {
   editor.kill()

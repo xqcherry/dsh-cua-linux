@@ -29,6 +29,22 @@ class EvidenceTest(TestCase):
             result = execute(dict(self.request, operation="set_text", text="中文"))
             self.assertEqual(result, {"dispatched": True, "verified": expected})
 
+    def test_insert_refuses_selection_and_does_not_replay(self):
+        reader = self.node.get_text_iface.return_value
+        reader.get_caret_offset.return_value = 1
+        reader.get_character_count.return_value = 2
+        reader.get_n_selections.return_value = 1
+        writer = self.node.get_editable_text_iface.return_value
+        request = dict(self.request, operation="insert_text", text="中🙂")
+        with self.assertRaises(ValueError):
+            execute(request)
+        writer.insert_text.assert_not_called()
+        reader.get_n_selections.return_value = 0
+        writer.insert_text.side_effect = RuntimeError()
+        self.assertEqual(execute(request), {"dispatched": None})
+        writer.insert_text.assert_called_once_with(1, "中🙂", 7)
+        writer.set_text_contents.assert_not_called()
+
     def test_state(self):
         states = self.node.get_state_set.return_value
         states.contains.side_effect = [False, True, False, False, True]

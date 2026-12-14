@@ -153,12 +153,24 @@ def execute(request):
         raise ValueError("The element changed. Observe the window again.")
     if not current["enabled"] or not current["showing"]:
         raise ValueError("The element is not enabled and showing.")
-    if request["operation"] == "set_text":
+    if request["operation"] in ("set_text", "insert_text"):
         text = request["text"]
         if not current["editable"] or not node.get_text_iface():
             raise ValueError("The element has no readable editable text interface.")
+        insert = request["operation"] == "insert_text"
+        start, previous = 0, 0
+        if insert:
+            reader = node.get_text_iface()
+            previous = reader.get_character_count()
+            start = reader.get_caret_offset()
+            if not 0 <= start <= previous or reader.get_n_selections() != 0:
+                raise ValueError("Insertion requires a known caret and no active selection.")
+        writer = node.get_editable_text_iface()
         try:
-            accepted = node.get_editable_text_iface().set_text_contents(text)
+            if insert:
+                accepted = writer.insert_text(start, text, len(text.encode("utf-8")))
+            else:
+                accepted = writer.set_text_contents(text)
         except Exception:
             return {"dispatched": None}
         if not accepted:
@@ -168,10 +180,10 @@ def execute(request):
             count = reader.get_character_count()
             if count < 0:
                 verified = None
-            elif count != len(text):
+            elif count != previous + len(text):
                 verified = False
             else:
-                actual = Atspi.Text.get_text(reader, 0, count)
+                actual = Atspi.Text.get_text(reader, start, start + len(text))
                 verified = None if actual is None else actual == text
         except Exception:
             verified = None

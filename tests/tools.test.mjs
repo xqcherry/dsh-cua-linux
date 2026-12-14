@@ -10,10 +10,10 @@ function fakeCtx() {
 
 test('插件名与包名一致', () => assert.equal(name, 'dsh-cua-linux'))
 
-test('注册 21 个工具且都有描述与 execute', () => {
+test('注册 22 个工具且都有描述与 execute', () => {
   const { reg, ctx } = fakeCtx()
   apply(ctx)
-  assert.equal(reg.length, 21)
+  assert.equal(reg.length, 22)
   for (const t of reg) {
     assert.ok(t.name.startsWith('cua_'), t.name)
     assert.ok(t.description.length > 20, t.name)
@@ -57,3 +57,21 @@ test('xImageToRGBA 正确把 BGRX 转成 RGBA', () => {
 
 // 注意：凡是会真的连 X server 的用例不要放在单测里——X socket 会一直持有
 // 事件循环，node --test 会挂着不退出。这类用例放 scripts/smoke-x11.mjs。
+
+test('input refuses unsafe fallback and never retries stale snapshots via clipboard', async () => {
+  const { reg, ctx } = fakeCtx()
+  apply(ctx)
+  const tool = reg.find(t => t.name === 'cua_linux_input')
+  for (const [args, reason] of [
+    [{ mode: 'insert' }, /explicitly allow/],
+    [{ mode: 'insert', allowClipboard: 'false' }, /explicitly allow/],
+    [{ mode: 'replace', allowClipboard: true }, /observed editable/],
+    [{ mode: 'insert', snapshot: 'stale', allowClipboard: true }, /both snapshot/],
+    [{ mode: 'insert', snapshot: 'stale', element: 1, allowClipboard: true }, /stale element/],
+  ]) {
+    const out = await tool.execute({ wid: 42, text: '秘密', ...args })
+    assert.equal(out.ok, false)
+    assert.match(out.result, reason)
+    assert.doesNotMatch(out.result, /秘密/)
+  }
+})

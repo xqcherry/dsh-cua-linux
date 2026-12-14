@@ -1,6 +1,6 @@
 # dsh-cua-linux 分阶段改进路线图
 
-2026-12-15 · 状态：阶段 3 进行中 · 下一项：定向输入
+2026-12-15 · 状态：阶段 3 进行中 · 下一项：状态等待
 
 目标：让 DeepSeek Harness 在 Linux Mint / Cinnamon 的 X11 桌面上选对目标、及时停手、如实报告结果。已有工具能解决的问题，优先修好，不另加工具。
 
@@ -8,7 +8,7 @@
 
 1. 在本仓库阅读 [AGENTS.md](AGENTS.md)，记录当前分支与 HEAD。Linux 实现需要包含依赖 x11 的 package.json 和插件入口 index.js。制定计划时当前分支只有 Windows MCP 源码；若仍缺 Linux 入口，先确认源码接入方式，不直接把本路线图套到 Win32 模块上。
 2. 对照[上游审阅基线 0.3.0 / c5acb6f](https://github.com/ethanrise/dsh-cua-linux/tree/c5acb6fba94363c4d4391f0d566b9a2f7e88c040)核对本阶段代码、测试及 BACKLOG。记录 fork 的 HEAD；已修复项直接标明证据，不重复做。下文是上游静态审阅结论，非 fork 实测。
-3. 下一次只做 **阶段 3 定向输入**。每次完成一个可独立验收的小改动，更新本文末尾交接记录及涉及的工具说明。后续阶段不是一次性施工清单。
+3. 下一次只做 **阶段 3 状态等待**。每次完成一个可独立验收的小改动，更新本文末尾交接记录及涉及的工具说明。后续阶段不是一次性施工清单。
 4. 目标环境（用户提供）：DSH 0.3.0-rc.2，DISPLAY=:0，已有 python3-gi、gir1.2-atspi-2.0。不要把系统已装依赖等同于宿主进程可用。
 
 ## 排序原则
@@ -80,3 +80,4 @@
 | 2026-12-15 | fcff753 | 阶段 2 能力探测：六项独立三态；无 DISPLAY、普通 HTTP、超时及取消回归通过。隔离 Cinnamon 确认 X11/XTEST/AT-SPI/GTK/让行初始化，独立 Chromium 确认 CDP；npm run check、npm test 58 项及 Python 3 项通过 | 未实测物理键鼠及 DSH 宿主显示；下一步阶段 3 桌面观察 |
 | 2026-12-15 | c8e4e84 | 阶段 3 桌面观察：筛选、父子关系、边界、截断及限长正文；修复 GI 同名方法导致的读回不可用。Python 5 项通过，私有 Cinnamon 下 scripts/isolated-cinnamon.sh --xed 实测筛选、中文和 emoji 替换读回、旧 ID 拒绝和限长读取 | 密码保护仅模拟；下一步浏览器语义引用 |
 | 2026-12-15 | d1b4d0f | 阶段 3 浏览器观察：AX 角色、名称、状态与 120 秒引用。Chromium 私有表单实测按 ref 填写和点击、同名节点替换与导航后拒绝旧引用，过滤输入值；npm run check 与 npm test 60 项通过 | 仅主文档；下一步定向输入 |
+| 2026-12-15 | 45616f3 | 阶段 3 输入：cua_linux_input 支持 replace 和 insert。私有 Xed 验证中文和 emoji 插入、替换及读回；--no-atspi 验证 AT-SPI 不可用时焦点 ASCII 输入和接管。相关 Node 21 项及 Python 6 项通过 | 未实际覆盖剪贴板；下一步状态等待 |

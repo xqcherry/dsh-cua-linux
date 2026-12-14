@@ -37,7 +37,8 @@ try {
   await call(peer, 'GetInputFocus')
   const start = performance.now()
   for (const text of ['ab', 'cd']) {
-    const out = await type(text)
+    const out = text === 'ab' ? await type(text)
+      : await tools.cua_linux_input.execute({ wid, mode: 'insert', text })
     assert.ok(out.ok, out.result)
   }
   assert.equal(pressed, 4)

@@ -26,7 +26,7 @@ for i in {1..50}; do
 done
 kill -0 "$server"
 mkdir "$private/services"
-if [[ -f /usr/share/dbus-1/services/org.a11y.Bus.service ]]; then
+if [[ ${1:-} != --no-atspi && -f /usr/share/dbus-1/services/org.a11y.Bus.service ]]; then
   cp /usr/share/dbus-1/services/org.a11y.Bus.service "$private/services/"
 fi
 sed "s|<standard_session_servicedirs />|<servicedir>$private/services</servicedir>|" /usr/share/dbus-1/session.conf > "$private/bus.conf"

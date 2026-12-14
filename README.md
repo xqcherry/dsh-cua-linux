@@ -28,6 +28,7 @@ AT-SPI tools additionally use system Python 3 with GObject and AT-SPI bindings (
 | `cua_linux_paste` | Paste Unicode into a focused window, replacing the system clipboard |
 | `cua_linux_click` | Click at window-local coordinates; activates the window first; left/middle/right, repeated |
 | `cua_linux_key` | Key combos and named keys (`ctrl+t`, `Return`, `Escape`) |
+| `cua_linux_input` | Replace or insert text, preferring a verified control target |
 | `cua_linux_type` | ASCII text via XTEST. Non-ASCII is refused explicitly — XTEST cannot produce an IME commit |
 | `cua_linux_scroll` | Wheel, vertical or horizontal |
 | `cua_browser_launch` | Start a Chromium with `--remote-debugging-port` on an isolated profile |
@@ -65,6 +66,8 @@ On local X11, activation, pointer actions, key input and paste share a per-user,
 For an opt-in, private Xvfb/Cinnamon check, run `scripts/isolated-cinnamon.sh`. The takeover test uses a second synthetic input client, not physical hardware.
 
 ## Desktop workflow
+
+For `cua_linux_input`, supply `wid`, `text`, and `mode` (`replace` or `insert`). Prefer a `snapshot` and `element` from observation: both modes read back the result; insert requires an unselected caret. Failed or stale targets never fall back. Without a target, only insert is allowed: printable ASCII uses the focused window, and other text requires `allowClipboard: true` to replace the clipboard. Focused input can replace an existing selection and is reported as dispatched, not verified.
 
 Use `cua_linux_observe` with `name` (substring), `role` (exact) and `interactive: true` (editable or actionable). Both string filters ignore case. `limit` bounds the scan before filtering; check `scanned` and `truncated` before concluding a control is absent. `parentId` is null if the parent was filtered out; `bounds` uses screen coordinates, not window-local input coordinates. Text is off by default. Set `textLimit` to 1–512 characters and check `textTruncated`. Password names and values are excluded.
 

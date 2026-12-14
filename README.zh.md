@@ -43,6 +43,8 @@ dsh plugin add ethanrise/dsh-cua-linux
 
 ## 桌面操作流程
 
+调用 `cua_linux_input` 时传 `wid`、`text` 和 `mode`（`replace` 整体替换，`insert` 在光标处插入）。优先传观察得到的 `snapshot` 和 `element`，两种模式均读回验证；定向插入要求没有选区。目标失效或操作失败不回退。未指定控件时仅支持插入：可打印 ASCII 发往焦点窗口，其他文本须明确传 `allowClipboard: true` 才会覆盖剪贴板。焦点输入可能替换现有选区，回执仅表示已派发。
+
 用 `cua_linux_observe` 的 `name`（子串）、`role`（精确角色名）和 `interactive: true`（可编辑或有动作）筛选控件。字符串匹配忽略大小写。`limit` 限制筛选前扫描的节点数，未找到目标时先看 `scanned` 和 `truncated`。父节点被过滤时 `parentId` 为空；`bounds` 为屏幕坐标，不是点击所需的窗口内坐标。默认不读正文，按需设置 `textLimit`（1–512 字符）并查看 `textTruncated`。密码控件不返回名称或内容。
 
 可用 `scripts/isolated-cinnamon.sh --xed` 在独立 Xed 会话验收。

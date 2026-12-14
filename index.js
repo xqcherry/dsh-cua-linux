@@ -174,6 +174,29 @@ export function apply(ctx) {
     }),
   })
 
+  async function operateElement(args, exec, operation = 'set_text') {
+    if ((args.action === undefined) === (args.text === undefined)) return fail('Provide either action or text.')
+    if (args.expectState !== undefined && (args.action === undefined ||
+        !['checked', 'selected', 'focused'].includes(args.expectState))) {
+      return fail('expectState requires an action and must be checked, selected or focused.')
+    }
+    const snapshot = snapshots.get(args.wid)
+    const node = snapshot?.nodes[args.element - 1]
+    if (!node || snapshot.id !== args.snapshot || snapshot.expires < Date.now()) {
+      return fail('Invalid or stale element. Observe the target window again.')
+    }
+    const window = await accessibleWindow(args.wid)
+    if (window.pid !== snapshot.window.pid || window.title !== snapshot.window.title) {
+      return fail('The X11 window changed. Observe it again.')
+    }
+    snapshots.delete(args.wid)
+    const result = await requestAtspi({
+      operation: args.text === undefined ? 'action' : operation,
+      window, node, limit: snapshot.limit, action: args.action, text: args.text, expectState: args.expectState,
+    }, exec?.signal)
+    return elementReceipt(result, args)
+  }
+
   register({
     name: 'cua_linux_element',
     description: 'Invoke a listed AT-SPI action or replace an editable control’s text with Unicode. Observe again after a dispatched action.',
@@ -186,28 +209,7 @@ export function apply(ctx) {
       text: { type: 'string', description: 'Replacement text. Provide either action or text.' },
     },
     output: OUT,
-    execute: desktopGuard(async (args, exec) => {
-      if ((args.action === undefined) === (args.text === undefined)) return fail('Provide either action or text.')
-      if (args.expectState !== undefined && (args.action === undefined ||
-          !['checked', 'selected', 'focused'].includes(args.expectState))) {
-        return fail('expectState requires an action and must be checked, selected or focused.')
-      }
-      const snapshot = snapshots.get(args.wid)
-      const node = snapshot?.nodes[args.element - 1]
-      if (!node || snapshot.id !== args.snapshot || snapshot.expires < Date.now()) {
-        return fail('Invalid or stale element. Observe the target window again.')
-      }
-      const window = await accessibleWindow(args.wid)
-      if (window.pid !== snapshot.window.pid || window.title !== snapshot.window.title) {
-        return fail('The X11 window changed. Observe it again.')
-      }
-      snapshots.delete(args.wid)
-      const result = await requestAtspi({
-        operation: args.text === undefined ? 'action' : 'set_text',
-        window, node, limit: snapshot.limit, action: args.action, text: args.text, expectState: args.expectState,
-      }, exec?.signal)
-      return elementReceipt(result, args)
-    }),
+    execute: desktopGuard(operateElement),
   })
 
   /** 把判定结果渲染成一行，失败时用 ⚠ 而不是静默的 ✓。 */
@@ -387,6 +389,14 @@ export function apply(ctx) {
     }
   }
 
+  const typeFocused = typeGuard(async (args, exec, checkFocus) => {
+    const text = String(args.text ?? '')
+    const j = await actVerifiedVisual({ wid: args.wid }, async (X) => {
+      await X.typeAscii(text, args.wid, exec?.signal, checkFocus)
+    })
+    return dispatched(`Typed ${text.length} character(s)\nVerify: ${line(j)}`)
+  })
+
   register({
     name: 'cua_linux_type',
     description:
@@ -398,14 +408,14 @@ export function apply(ctx) {
       text: { type: 'string', required: true, description: '要输入的 ASCII 文本。' },
     },
     output: OUT,
-    execute: typeGuard(async (args, exec, checkFocus) => {
-      const text = String(args.text ?? '')
-      const j = await actVerifiedVisual({ wid: args.wid }, async (X) => {
-        await X.typeAscii(text, args.wid, exec?.signal, checkFocus)
-      })
-      return dispatched(`Typed ${text.length} character(s)\nVerify: ${line(j)}`)
-    }),
+    execute: typeFocused,
   })
+
+  const pasteFocused = inputGuard(async ({ wid, text }, exec, checkFocus) => {
+    const { paste } = await import('./lib/clipboard.js')
+    const j = await actVerifiedVisual({ wid }, () => paste(wid, text, exec?.signal, checkFocus))
+    return dispatched(`Paste shortcut sent to window.\nVerify: ${line(j)}`)
+  }, true)
 
   register({
     name: 'cua_linux_paste',
@@ -415,11 +425,38 @@ export function apply(ctx) {
       text: { type: 'string', required: true, description: 'Text to place on the clipboard and paste.' },
     },
     output: OUT,
-    execute: inputGuard(async ({ wid, text }, exec, checkFocus) => {
-      const { paste } = await import('./lib/clipboard.js')
-      const j = await actVerifiedVisual({ wid }, () => paste(wid, text, exec?.signal, checkFocus))
-      return dispatched(`Paste shortcut sent to window.\nVerify: ${line(j)}`)
-    }, true),
+    execute: pasteFocused,
+  })
+
+  const inputElement = desktopGuard((args, exec) =>
+    operateElement(args, exec, args.mode === 'insert' ? 'insert_text' : 'set_text'))
+
+  register({
+    name: 'cua_linux_input',
+    description: 'Replace or insert Unicode using an observed control and verify read-back. Without a control, insert only into the focused window after yielding; clipboard replacement requires explicit consent.',
+    parameters: {
+      wid: { type: 'integer', required: true, description: 'Target X11 window id.' },
+      mode: { type: 'string', required: true, enum: ['replace', 'insert'], description: 'Replace all text or insert at the caret.' },
+      text: { type: 'string', required: true, description: 'Text to enter. Empty replacement clears an observed field.' },
+      snapshot: { type: 'string', description: 'Snapshot from cua_linux_observe; pair with element.' },
+      element: { type: 'integer', description: 'Editable element in the snapshot.' },
+      allowClipboard: { type: 'boolean', description: 'Allow clipboard replacement for focused non-ASCII insert only. Default false.' },
+    },
+    output: OUT,
+    execute: guard(async ({ wid, mode, text, snapshot, element, allowClipboard }, exec) => {
+      if (!Number.isInteger(wid) || wid <= 1 || !['replace', 'insert'].includes(mode) ||
+          typeof text !== 'string' || text.includes('\0') || (mode === 'insert' && !text)) {
+        return fail('Provide a window, a mode and valid text.')
+      }
+      if (snapshot !== undefined || element !== undefined) {
+        if (!snapshot || !Number.isInteger(element) || element < 1) return fail('Provide both snapshot and element.')
+        return inputElement({ wid, snapshot, element, mode, text }, exec)
+      }
+      if (mode === 'replace') return fail('Replacement requires an observed editable control.')
+      if (/^[ -~]+$/.test(text)) return typeFocused({ wid, text }, exec)
+      if (allowClipboard !== true) return fail('Use an observed control or explicitly allow clipboard replacement.')
+      return pasteFocused({ wid, text }, exec)
+    }),
   })
 
   register({
