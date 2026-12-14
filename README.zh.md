@@ -23,6 +23,8 @@ dsh plugin add ethanrise/dsh-cua-linux
 浏览器场景不要用像素：selector 定位、`insertText` 免输入法、视口坐标与窗口是否可见无关。
 实测同一个搜索任务，X11 通道输中文要 1263ms（剪贴板握手），CDP 是 `insertText` 立即完成。
 
+点击和填写要求 CSS 选择器只匹配一个可见、启用的元素，滚动后中心点必须命中该元素或其子元素。填写还要求输入框可编辑并保持焦点。
+
 ## 桌面操作流程
 
 1. 用 `cua_linux_windows` 找到目标窗口，再用 `cua_linux_observe` 读取控件。

@@ -43,6 +43,8 @@ AT-SPI tools additionally use system Python 3 with GObject and AT-SPI bindings (
 
 Run `cua_browser_pages` and pass the page’s `targetId` (not its list number) to `goto`, `fill`, `click`, `key`, `read` or `screenshot`. An exact ID takes precedence over `tab`; a missing ID returns `TARGET_CLOSED` without fallback. Without an ID, the case-insensitive URL substring `tab` must match exactly one page. Omit both only when there is one page. On `AMBIGUOUS_TAB` or `TAB_NOT_FOUND`, list pages again and select an ID.
 
+Click and fill require one visible, enabled CSS match. After scrolling, its center must hit the element or a descendant. Fill also requires an editable text field that retains focus.
+
 ## Desktop workflow
 
 1. List windows with `cua_linux_windows`, then observe the chosen window with `cua_linux_observe`.

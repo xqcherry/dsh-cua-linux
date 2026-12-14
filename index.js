@@ -513,7 +513,7 @@ export function apply(ctx) {
   register({
     name: 'cua_browser_fill',
     description:
-      '按 CSS selector 聚焦输入框并填入文本。走 Input.insertText，中文/emoji 直接写入，' +
+      '仅填写唯一、可见、中心未遮挡且成功聚焦的可编辑输入框。走 Input.insertText，中文/emoji 直接写入，' +
       '不经过输入法、不占用剪贴板，也不会出现候选串。',
     parameters: {
       selector: { type: 'string', required: true, description: 'CSS selector，如 "#sb_form_q"。' },
@@ -540,7 +540,7 @@ export function apply(ctx) {
   register({
     name: 'cua_browser_click',
     description:
-      '按 CSS selector 点击元素。发的是真实鼠标事件（dispatchMouseEvent + 元素中心点），' +
+      '仅点击 CSS selector 唯一匹配、可见、启用且中心未遮挡的元素。发的是真实鼠标事件（dispatchMouseEvent + 元素中心点），' +
       '会触发 pointerdown/mousedown/up，比 el.click() 更接近人手；坐标是视口坐标。',
     parameters: {
       selector: { type: 'string', required: true, description: 'CSS selector。' },
