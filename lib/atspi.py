@@ -55,15 +55,21 @@ def state(node, flag):
     return node.get_state_set().contains(flag)
 
 
-def visit(root, limit):
+def visit(root, limit, report=None):
     pending = [(root, 0)]
     for _ in range(limit):
         if not pending:
             break
         node, depth = pending.pop()
         yield node, depth
+        if node.get_role() == Atspi.Role.PASSWORD_TEXT:
+            continue
         if depth < 20:
             pending.extend((child, depth + 1) for child in reversed(list(children(node))))
+        elif report is not None and node.get_child_count():
+            report["truncated"] = True
+    if report is not None and pending:
+        report["truncated"] = True
 
 
 def describe(node, depth):
@@ -82,12 +88,60 @@ def describe(node, depth):
     }
 
 
+def bounds(node):
+    try:
+        rect = node.get_component_iface().get_extents(Atspi.CoordType.SCREEN)
+        if rect.width > 0 and rect.height > 0 and min(rect.x, rect.y) > -2147483648:
+            return dict(x=rect.x, y=rect.y, width=rect.width, height=rect.height)
+    except Exception:
+        pass
+    return None
+
+
+def observe(root, request):
+    name = request.get("name", "").casefold()
+    role = request.get("role", "").casefold()
+    text_limit = max(0, min(request.get("textLimit", 0), 512))
+    nodes, parents = [], []
+    report = {"nodes": nodes, "truncated": False, "scanned": 0}
+    remaining = 900000  # Leave room in the helper's 1 MiB stdout buffer.
+    for node, depth in visit(root, request["limit"], report):
+        report["scanned"] += 1
+        del parents[depth:]
+        parent = parents[-1] if parents else None
+        parents.append(None)
+        item = describe(node, depth)
+        if name not in item["name"].casefold() or (role and role != item["role"].casefold()):
+            continue
+        if request.get("interactive") and not (item["editable"] or item["actions"]):
+            continue
+        item.update(parentId=parent, bounds=bounds(node))
+        if text_limit and node.get_role() != Atspi.Role.PASSWORD_TEXT:
+            try:
+                reader = node.get_text_iface()
+                if reader:
+                    count = reader.get_character_count()
+                    if count >= 0:
+                        value = Atspi.Text.get_text(reader, 0, min(count, text_limit))
+                        if value is not None:
+                            item.update(text=value[:text_limit], textTruncated=count > text_limit)
+            except Exception:
+                pass
+        remaining -= len(json.dumps(item)) + 2
+        if remaining < 0:
+            report["truncated"] = True
+            break
+        nodes.append(item)
+        parents[-1] = len(nodes)
+    return report
+
+
 def execute(request):
     Atspi.init()
     Atspi.set_timeout(600, 1200)
     root = find_window(request["window"])
     if request["operation"] == "observe":
-        return {"nodes": [describe(node, depth) for node, depth in visit(root, request["limit"])]}
+        return observe(root, request)
     expected = request["node"]
     for node, depth in visit(root, request["limit"]):
         if node.path == expected["path"] and node.get_process_id() == expected["pid"]:
@@ -117,7 +171,7 @@ def execute(request):
             elif count != len(text):
                 verified = False
             else:
-                actual = reader.get_text(0, count)
+                actual = Atspi.Text.get_text(reader, 0, count)
                 verified = None if actual is None else actual == text
         except Exception:
             verified = None

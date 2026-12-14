@@ -43,6 +43,10 @@ dsh plugin add ethanrise/dsh-cua-linux
 
 ## 桌面操作流程
 
+用 `cua_linux_observe` 的 `name`（子串）、`role`（精确角色名）和 `interactive: true`（可编辑或有动作）筛选控件。字符串匹配忽略大小写。`limit` 限制筛选前扫描的节点数，未找到目标时先看 `scanned` 和 `truncated`。父节点被过滤时 `parentId` 为空；`bounds` 为屏幕坐标，不是点击所需的窗口内坐标。默认不读正文，按需设置 `textLimit`（1–512 字符）并查看 `textTruncated`。密码控件不返回名称或内容。
+
+可用 `scripts/isolated-cinnamon.sh --xed` 在独立 Xed 会话验收。
+
 即使省略 `wid`，键盘输入也会绑定开始时的 X11 焦点窗口。逐字输入前会按键盘映射预检整段可打印 ASCII。焦点改变后停止发键；取消后停止后续按键、点击和滚动，并释放已按下的键和按钮。中途停止时请核对已派发数量，不要直接重放。
 
 1. 用 `cua_linux_windows` 找到目标窗口，再用 `cua_linux_observe` 读取控件。

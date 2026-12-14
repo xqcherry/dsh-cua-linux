@@ -146,23 +146,30 @@ export function apply(ctx) {
   const snapshotLimit = 16
   register({
     name: 'cua_linux_observe',
-    description: 'Read the AT-SPI controls for an X11 window. Use returned element IDs for actions, or a screenshot if controls are unavailable.',
+    description: 'Filter AT-SPI controls for an X11 window. Returns snapshot IDs, parent links, screen bounds and truncation. Text is opt-in; password contents are omitted.',
     parameters: {
       wid: { type: 'integer', required: true, description: 'Target X11 window id.' },
-      limit: { type: 'integer', description: 'Maximum nodes, 1–500. Default 120.' },
+      limit: { type: 'integer', description: 'Nodes to scan before filtering, 1–500. Default 120.' },
+      name: { type: 'string', description: 'Case-insensitive accessible name substring.' },
+      role: { type: 'string', description: 'Exact AT-SPI role name, case-insensitive.' },
+      interactive: { type: 'boolean', description: 'Only editable controls or controls exposing actions.' },
+      textLimit: { type: 'integer', description: 'Max characters per control, 0–512. Default 0 (omit text).' },
     },
     output: OUT,
-    execute: desktopGuard(async ({ wid, limit = 120 }, exec) => {
+    execute: desktopGuard(async ({ wid, limit = 120, name, role, interactive, textLimit }, exec) => {
       snapshots.delete(wid)
       const window = await accessibleWindow(wid)
       if (!window.pid || !window.title) return fail('This X11 window has no PID or title for AT-SPI matching.')
       limit = Math.max(1, Math.min(500, limit))
-      const { nodes } = await requestAtspi({ operation: 'observe', window, limit }, exec?.signal)
+      const { nodes, scanned, truncated } = await requestAtspi({
+        operation: 'observe', window, limit, name, role, interactive, textLimit,
+      }, exec?.signal)
       const id = randomUUID()
       if (snapshots.size >= snapshotLimit) snapshots.delete(snapshots.keys().next().value)
-      snapshots.set(wid, { id, nodes, window, limit, expires: Date.now() + 120_000 })
+      const targets = nodes.map(({ path, pid, name, role, actions }) => ({ path, pid, name, role, actions }))
+      snapshots.set(wid, { id, nodes: targets, window, limit, expires: Date.now() + 120_000 })
       const controls = nodes.map(({ path, pid, ...node }, index) => ({ id: index + 1, ...node }))
-      return ok(JSON.stringify({ snapshot: id, controls }))
+      return ok(JSON.stringify({ snapshot: id, controls, scanned, truncated }))
     }),
   })
 

@@ -63,6 +63,10 @@ For an opt-in, private Xvfb/Cinnamon check, run `scripts/isolated-cinnamon.sh`. 
 
 ## Desktop workflow
 
+Use `cua_linux_observe` with `name` (substring), `role` (exact) and `interactive: true` (editable or actionable). Both string filters ignore case. `limit` bounds the scan before filtering; check `scanned` and `truncated` before concluding a control is absent. `parentId` is null if the parent was filtered out; `bounds` uses screen coordinates, not window-local input coordinates. Text is off by default. Set `textLimit` to 1–512 characters and check `textTruncated`. Password names and values are excluded.
+
+Run `scripts/isolated-cinnamon.sh --xed` to exercise this workflow in a private Xed session.
+
 Keyboard input binds the initially focused X11 window even without `wid`. Typing preflights all printable ASCII against the keyboard map. A focus change stops further keys. Cancellation stops new keys, clicks and scroll steps while releasing held inputs. Check partial dispatch counts before retrying.
 
 1. List windows with `cua_linux_windows`, then observe the chosen window with `cua_linux_observe`.

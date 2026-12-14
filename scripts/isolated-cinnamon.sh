@@ -32,7 +32,7 @@ fi
 sed "s|<standard_session_servicedirs />|<servicedir>$private/services</servicedir>|" /usr/share/dbus-1/session.conf > "$private/bus.conf"
 env -i PATH="$PATH" HOME="$HOME" DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" \
   XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=X-Cinnamon \
-  LIBGL_ALWAYS_SOFTWARE=1 LANG=C.UTF-8 CUA_PRIVATE_DISPLAY="$DISPLAY" \
+  GSETTINGS_BACKEND=memory LIBGL_ALWAYS_SOFTWARE=1 LANG=C.UTF-8 CUA_PRIVATE_DISPLAY="$DISPLAY" \
   dbus-run-session --config-file="$private/bus.conf" -- bash -ec '
     cinnamon --replace >"$HOME/cinnamon.log" 2>&1 &
     wm=$!
@@ -41,11 +41,15 @@ env -i PATH="$PATH" HOME="$HOME" DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" \
       kill -0 "$wm"
       if xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id #"; then
         sleep 2
-        node scripts/check-idle.mjs
-        node scripts/check-takeover.mjs
+        if [[ ${1:-} == --xed ]]; then
+          node scripts/check-xed.mjs
+        else
+          node scripts/check-idle.mjs
+          node scripts/check-takeover.mjs
+        fi
         exit
       fi
       sleep .1
     done
     exit 1
-  '
+  ' bash "$@"
