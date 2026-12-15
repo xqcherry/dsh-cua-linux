@@ -1,5 +1,5 @@
 #!/bin/bash
-# Opt-in integration check. Requires Xvfb, Cinnamon, xauth and dbus-run-session.
+# Opt-in integration check. Requires Xvfb or Xtigervnc, Cinnamon, xauth and dbus-run-session.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 private=$(mktemp -d)
@@ -19,7 +19,14 @@ touch "$XAUTHORITY"
 xauth add "$DISPLAY" . "$(mcookie)"
 options=()
 if [[ ${1:-} == --no-xtest ]]; then options=(-extension XTEST); fi
-Xvfb "$DISPLAY" "${options[@]}" -screen 0 1024x768x24 -auth "$XAUTHORITY" -nolisten tcp -noreset &
+if command -v Xvfb >/dev/null; then
+  backend=(Xvfb "$DISPLAY" -screen 0 1024x768x24)
+else
+  # No TCP RFB listener; keep the VNC socket inside the private directory.
+  backend=(Xtigervnc "$DISPLAY" -rfbport -1 -localhost -rfbunixpath "$private/vnc.sock"
+    -geometry 1024x768 -depth 24)
+fi
+"${backend[@]}" "${options[@]}" -auth "$XAUTHORITY" -nolisten tcp -noreset &
 server=$!
 for i in {1..50}; do
   kill -0 "$server"

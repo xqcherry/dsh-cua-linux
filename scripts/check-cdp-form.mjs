@@ -31,6 +31,9 @@ try {
     <button style="margin-top:1800px" id="good"><span>Good</span></button>
     <script>window.clicks=[]; document.onclick=e=>clicks.push(e.target.closest('button')?.id)</script>`
   await c.navigate('data:text/html;charset=utf-8,' + encodeURIComponent(html))
+  // A background headless document can change activeElement without firing onfocus.
+  await c.send('Emulation.setFocusEmulationEnabled', { enabled: true })
+  assert.equal(await c.evaluate('document.hasFocus()'), true)
   const send = c.send.bind(c)
   const events = []
   c.send = (method, params, options) => {

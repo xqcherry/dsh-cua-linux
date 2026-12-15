@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { apply } from '../index.js'
-import { listWindows, close } from '../lib/x11.js'
+import { call, connect, listWindows, close } from '../lib/x11.js'
 
 assert.ok(process.env.DISPLAY && process.env.DISPLAY === process.env.CUA_PRIVATE_DISPLAY)
 const tools = {}
@@ -43,6 +43,14 @@ try {
     assert.ok(out.ok, out.result)
   }
   console.log('PASS: read-only window, focus and editable waits retain the active snapshot')
+  // Use a private sentinel owner, never read the user's clipboard.
+  const { X, root } = await connect()
+  const selection = await call(X, 'InternAtom', false, 'CLIPBOARD')
+  const owner = () => call(X, 'GetSelectionOwner', selection)
+  const sentinel = X.AllocID()
+  await call(X, 'CreateWindow', sentinel, root, 0, 0, 1, 1, 0, 0, 0, 0, {})
+  await call(X, 'SetSelectionOwner', sentinel, selection, 0)
+  assert.equal(await owner(), sentinel)
   const written = await tools.cua_linux_element.execute(args)
   assert.ok(written.ok, written.result)
   assert.match(written.result, /read-back matches/)
@@ -66,6 +74,18 @@ try {
   assert.match(replace.result, /read-back matches/)
   console.log('PASS: verified targeted insert and replace without clipboard')
   console.log('PASS: Xed filtered snapshot, Unicode replacement, stale ID refusal and bounded read-back')
+  const paste = { wid, mode: 'insert', text: '追加🙂' }
+  const input = args => tools.cua_linux_input.execute(args)
+  assert.equal((await input(paste)).ok, false)
+  assert.equal((await input({ ...paste, wid: sentinel, allowClipboard: true })).ok, false)
+  assert.equal(await owner(), sentinel)
+  const sent = await input({ ...paste, allowClipboard: true })
+  assert.ok(sent.ok, sent.result)
+  assert.ok((await owner()) !== sentinel)
+  const final = await observe({ ...filters, textLimit: 32 })
+  const value = final.controls.find(n => n.focused)?.text
+  assert.ok(value?.includes(paste.text) && value.replace(paste.text, '') === '测试🌎')
+  console.log('PASS: default and wrong target preserve clipboard owner; explicit paste read back once')
 } finally {
   editor.kill()
   await done

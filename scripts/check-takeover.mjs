@@ -22,7 +22,7 @@ try {
   for (const label of ['X11', 'XTEST', 'Input arbitration']) {
     assert.ok(report.result.includes(label + ': available'))
   }
-  const type = text => tools.cua_linux_type.execute({ text, wid })
+  const type = (text, signal) => tools.cua_linux_type.execute({ text, wid }, { signal })
   let pressed = 0, released = 0, interrupt = false, first
   X.on('event', e => {
     if (e.name === 'KeyPress') {
@@ -45,12 +45,24 @@ try {
   assert.equal(released, 4)
   assert.ok(first - start >= 775)
   console.log('PASS: initial idle wait (ms)', Math.round(first - start), 'and consecutive input')
+  const cancel = new AbortController()
+  const onPress = e => {
+    if (e.name === 'KeyPress') cancel.abort()
+  }
+  X.on('event', onPress)
+  const cancelled = await type('abcd', cancel.signal)
+  X.off('event', onPress)
+  assert.equal(cancelled.ok, false)
+  assert.match(cancelled.result, /CANCELLED; dispatched 1\/4/)
+  assert.equal(pressed, 5)
+  assert.equal(released, 5)
+  console.log('PASS: cancellation after first key released it and stopped further input')
   interrupt = true
   const out = await type('abcd')
   assert.equal(out.ok, false, out.result)
   assert.match(out.result, /USER_BUSY; dispatched 1\/4/)
-  assert.equal(pressed, 5)
-  assert.equal(released, 5)
+  assert.equal(pressed, 6)
+  assert.equal(released, 6)
   console.log('PASS: independent XTEST motion stopped typing after 1/4 with key released')
 } finally {
   peer.terminate()
