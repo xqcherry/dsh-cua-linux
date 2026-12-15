@@ -3,6 +3,12 @@
 All notable changes to this project are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- Target browser tabs and observed elements explicitly, reject stale references and isolate new Chromium profiles.
+- Add focused desktop input, state waits, capability probes, input arbitration and dispatch-aware receipts.
+- Extend the optional DSH tools peer range to 0.3.x and document service configuration for X11 and Chromium.
+
 ## 0.3.0
 
 ### X11 desktop overlays

@@ -7,10 +7,14 @@
 ## 安装
 
 ```sh
-dsh plugin add ethanrise/dsh-cua-linux
+dsh plugin add xqcherry/dsh-cua-linux
 ```
 
 要求：X11 会话（或 XWayland）、Node ≥ 22.18。AT-SPI 工具需要系统 Python 3 和 GObject/AT-SPI 绑定（Ubuntu/Debian 对应 `python3-gi`、`gir1.2-atspi-2.0`）。X11 和 CDP 工具可独立运行。
+
+### 作为服务运行
+
+在宿主服务中设置目标 X11 会话的 `DISPLAY`（例如 TigerVNC 的 `:1`），不要直接沿用登录终端的值。服务需有 X 授权，AT-SPI 还需访问会话总线。如果 systemd 的 `PrivateTmp=yes` 隔离了 X 套接字，可保留隔离，在宿主服务的 `[Service]` 下添加 `BindPaths=/tmp/.X11-unix`。若服务的 PATH 找不到 Chromium，设置 `Environment=CUA_CHROME=/浏览器绝对路径`。修改服务覆盖配置后重新加载 systemd 并重启服务。在 DSH 内运行 `cua_linux_probe`，确认测试窗口后再输入。探测可用不代表物理接管已验证。
 
 ## 操作通道
 

@@ -9,11 +9,15 @@ Use Chromium's CDP for web content. For desktop windows, use AT-SPI controls whe
 ## Install
 
 ```sh
-dsh plugin add ethanrise/dsh-cua-linux
+dsh plugin add xqcherry/dsh-cua-linux
 ```
 
 Requirements: Linux with an X11 session (or XWayland for X11 clients), Node ≥ 22.18.
 AT-SPI tools additionally use system Python 3 with GObject and AT-SPI bindings (Ubuntu/Debian: `python3-gi` and `gir1.2-atspi-2.0`). X11 and CDP tools run without Python.
+
+### Running as a service
+
+Set the service's `DISPLAY` to the intended X11 session (for example, `:1` for TigerVNC), not necessarily the login shell's display. The service needs X authorization and access to the session bus for AT-SPI. If systemd's `PrivateTmp=yes` hides the X socket, keep isolation and add `BindPaths=/tmp/.X11-unix` under `[Service]` on the host. If Chromium is absent from the service PATH, set `Environment=CUA_CHROME=/absolute/path/to/chromium`. Reload systemd and restart the service after editing its drop-in. Run `cua_linux_probe` inside DSH and confirm the intended test window before sending input. Probe availability does not prove physical takeover.
 
 ## Tools
 
