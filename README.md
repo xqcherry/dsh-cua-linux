@@ -1,10 +1,38 @@
 # dsh-cua-linux
 
-[Chinese](README.zh.md)
+[![GitHub Releases](https://img.shields.io/github/v/release/xqcherry/dsh-cua-linux?label=GitHub%20Releases)](https://github.com/xqcherry/dsh-cua-linux/releases)
+[![Platform: Linux x64](https://img.shields.io/badge/Platform-Linux%20x64-informational)](#requirements)
+[![License: MIT](https://img.shields.io/badge/License-MIT-success.svg)](LICENSE)
+[![Node.js ≥ 22.18](https://img.shields.io/badge/Node.js-%E2%89%A5%2022.18-339933.svg)](https://nodejs.org/en)
 
-A Linux (X11 / XWayland) computer-use backend for [DeepSeek Harness](https://github.com/deepseek-ai).
+English | [简体中文](README.zh.md)
 
-Use Chromium's CDP for web content. For desktop windows, use AT-SPI controls when the application exposes them and X11 screenshots or input for the rest.
+A Linux desktop-automation plugin (X11 / XWayland) for [DeepSeek Harness](https://github.com/deepseek-ai): lets an agent see and operate your desktop applications and web pages.
+
+> Status: experimental 0.x. Tools and behavior may change.
+
+## Features
+
+- **Desktop channel**: list windows, read AT-SPI control trees, take screenshots, activate windows, click, scroll, press keys, and type text with read-back verification.
+- **Browser channel**: observe page controls, fill forms, click, read text and take screenshots through the Chromium DevTools Protocol (CDP). Works whether or not the window is visible.
+- **Explicit targeting**: window IDs, control snapshots with element IDs, and short-lived element references. Stale targets are rejected instead of guessing.
+- **Interruptible**: input waits for 800 ms of desktop idle time and is mutually exclusive across plugin processes per user and display. Input from you during an action stops it immediately and releases held keys and buttons.
+- **Honest receipts**: confirmed, dispatched, not executed, partially dispatched, and failed are kept distinct. Pixel changes, animations and DOM mutations are observations, not proof of success.
+- **Privacy**: receipts never echo typed text or clipboard contents; password controls return neither names nor values; screenshots use random names, mode 0600, and never overwrite files.
+- **Optional overlays**: a desktop progress card, plus a takeover notice when clicking or scrolling.
+
+## Requirements
+
+| Item | Notes |
+|---|---|
+| System | Linux with an X11 session. X11 apps under XWayland work; native Wayland apps are not supported |
+| Node.js | ≥ 22.18 |
+| DSH | 0.2.x and 0.3.x are supported and covered by the peer range; most recently verified on 0.3.0-rc.2 |
+| AT-SPI (optional) | System Python 3 with `python3-gi` and `gir1.2-atspi-2.0` (Debian / Ubuntu names) |
+| Progress card (optional) | `python3-gi-cairo`, `gir1.2-gtk-3.0` |
+| Browser channel (optional) | Chrome, Chromium, Edge or Brave; Chrome for Testing is recommended. Point `CUA_CHROME` at the executable or put it on `PATH` |
+
+Missing AT-SPI or overlay packages only disable those capabilities; everything else keeps working.
 
 ## Install
 
@@ -12,102 +40,104 @@ Use Chromium's CDP for web content. For desktop windows, use AT-SPI controls whe
 dsh plugin add xqcherry/dsh-cua-linux
 ```
 
-Requirements: Linux with an X11 session (or XWayland for X11 clients), Node ≥ 22.18.
-AT-SPI tools additionally use system Python 3 with GObject and AT-SPI bindings (Ubuntu/Debian: `python3-gi` and `gir1.2-atspi-2.0`). X11 and CDP tools run without Python.
+Restart DSH to load or upgrade the plugin. Afterwards, ask the agent to "list the current windows" in chat, or call `cua_linux_probe` to check capability status.
 
-### Running as a service
+### Running under systemd
 
-Set the service's `DISPLAY` to the intended X11 session (for example, `:1` for TigerVNC), not necessarily the login shell's display. The service needs X authorization and access to the session bus for AT-SPI. If systemd's `PrivateTmp=yes` hides the X socket, keep isolation and add `BindPaths=/tmp/.X11-unix` under `[Service]` on the host. If Chromium is absent from the service PATH, set `Environment=CUA_CHROME=/absolute/path/to/chromium`. Reload systemd and restart the service after editing its drop-in. Run `cua_linux_probe` inside DSH and confirm the intended test window before sending input. Probe availability does not prove physical takeover.
+Point the service's `DISPLAY` at the desktop session you actually want to operate (for example `:1` for TigerVNC) and make sure the service has X authorization for it; AT-SPI also needs access to the session bus. If the service sets `PrivateTmp=yes`, add `BindPaths=/tmp/.X11-unix` under `[Service]`, otherwise the X11 connection cannot find its socket. When Chromium is not on the service `PATH`, set `Environment=CUA_CHROME=/absolute/path/to/chrome`. After editing, run `systemctl --user daemon-reload && systemctl --user restart dsh`.
+
+## Usage
+
+Just describe the task in plain language in a DSH conversation; the agent picks the tools. For example:
+
+- "List the current desktop windows and take a full screenshot."
+- "In xed, rewrite the second paragraph of notes.txt to …"
+- "Open this URL, fill in the form, submit it, and tell me what the page says."
+
+Suggested way to collaborate:
+
+1. **Observe before acting.** Desktop tasks should list windows and read a control snapshot before touching a specific element; fall back to screenshot plus coordinates only when no control is exposed.
+2. **Trust the receipt, not the click.** When a receipt says "dispatched but not confirmed", have the agent observe again rather than retrying blindly.
+3. **Take over at any time.** Move the mouse or press a key on the desktop while the agent is operating and it stops, returning `USER_BUSY`. Check the current state before continuing.
+
+The browser channel launches Chromium with its **own profile** and does not inherit the login state of your everyday browser. To work on a logged-in page, drive the existing window through the desktop channel, or start your everyday browser with `--remote-debugging-port` and let the tools connect to it.
 
 ## Tools
 
+### Desktop (X11 / AT-SPI)
+
 | Tool | What it does |
 |---|---|
-| `cua_linux_probe` | Read-only: session type, X11 sockets, XTEST, `/dev/uinput`, libei, external tools, DevTools protocol and desktop helpers |
-| `cua_linux_windows` | Enumerate visible windows: id, WM_CLASS, title, position, size, stacking order |
-| `cua_linux_screenshot` | PNG of the whole screen or one window (root capture, cropped — child-window `GetImage` returns black under a compositor) |
-| `cua_linux_activate` | Bring the target window forward and confirm focus without clicking or switching browser tabs |
-| `cua_linux_observe` | Read a window’s AT-SPI control snapshot and element IDs |
-| `cua_linux_element` | Invoke a listed action or replace an editable control’s Unicode text and read it back |
-| `cua_linux_paste` | Paste Unicode into a focused window, replacing the system clipboard |
-| `cua_linux_click` | Click at window-local coordinates; activates the window first; left/middle/right, repeated |
-| `cua_linux_key` | Key combos and named keys (`ctrl+t`, `Return`, `Escape`) |
-| `cua_linux_wait` | Wait for window visibility, focus or a control state without activating it |
-| `cua_linux_input` | Replace or insert text, preferring a verified control target |
-| `cua_linux_type` | ASCII text via XTEST. Non-ASCII is refused explicitly — XTEST cannot produce an IME commit |
-| `cua_linux_scroll` | Wheel, vertical or horizontal |
-| `cua_browser_launch` | Start a Chromium with `--remote-debugging-port` on an isolated profile |
-| `cua_browser_pages` | List page targets with their `targetId` |
-| `cua_browser_observe` | List main-document controls with short-lived references |
-| `cua_browser_goto` | Navigate and wait for quiescence |
-| `cua_browser_fill` | Fill a field through `Input.insertText` — CJK and emoji land directly, no IME, no clipboard |
-| `cua_browser_click` | Real mouse events at the element's centre (`dispatchMouseEvent`, not `el.click()`) |
-| `cua_browser_key` | Enter / Tab / Escape / Backspace / arrows |
-| `cua_browser_read` | `innerText` of a selector, or the whole body |
-| `cua_browser_screenshot` | PNG through the render pipeline; works while the window is hidden |
+| `cua_linux_probe` | Read-only probe of X11, XTEST, AT-SPI, CDP, progress card and input arbitration (`available` / `unavailable` / `unknown`) |
+| `cua_linux_windows` | List visible windows: ID, app name, title, position, size, stacking order |
+| `cua_linux_observe` | Read a window's AT-SPI control snapshot and element IDs; filter by name, role or interactivity and optionally read bounded text |
+| `cua_linux_element` | Invoke a listed control action, or replace an editable control's Unicode text with read-back verification |
+| `cua_linux_input` | `replace` or `insert` on a chosen control or the focused window, preferring an observed target and verifying by read-back |
+| `cua_linux_wait` | Read-only wait for window visibility, focus or a control state; bounded and cancellable |
+| `cua_linux_screenshot` | Capture the whole screen or one window as PNG, returned as an image attachment to compatible models |
+| `cua_linux_activate` | Bring a window forward and confirm keyboard focus without clicking |
+| `cua_linux_click` | Click at a window-local coordinate (left / middle / right, optional repeat) after checking the pointer target |
+| `cua_linux_scroll` | Scroll vertically or horizontally at a window-local coordinate |
+| `cua_linux_key` | Send key combos or named keys such as `ctrl+t`, `Return`, `Escape` |
+| `cua_linux_type` | Type printable ASCII character by character into the focused window |
+| `cua_linux_paste` | Paste Unicode into the focused window (replaces the system clipboard) |
+| `cua_linux_progress` | Set the progress card's task title and step count, or report the final result |
 
-`cua_linux_probe` reports X11, XTEST, AT-SPI, CDP, the progress card and input arbitration separately as `available`, `unavailable` or `unknown`. A listening port alone is not CDP: the probe checks local DevTools version metadata. Helper initialization does not prove a particular app exposes controls or that the card is visible.
+For Chinese and other non-ASCII text on the desktop use `cua_linux_input`, `cua_linux_element` or `cua_linux_paste`; `cua_linux_type` accepts ASCII only. With a Chinese input method active in the target field, typed ASCII may enter the IME composition instead of landing directly.
 
-### Starting a browser
+### Browser (Chromium CDP)
 
-`cua_browser_launch` reuses a confirmed DevTools endpoint without opening the requested URL. If the port is occupied or its status is uncertain, it refuses to start a process. On a closed port it uses `CUA_CHROME` or searches `PATH` for Chrome, Chromium, Edge or Brave. Each new process gets a private temporary profile (0700). The plugin waits up to 25 seconds for DevTools, requests termination on cancellation or timeout, and attempts profile cleanup when it observes the child exit.
+After launching or choosing a page, call `cua_browser_pages` to get a `targetId` and pass it to the other tools. References expire when the page reloads or the node is replaced.
 
-### Selecting a browser tab
+| Tool | What it does |
+|---|---|
+| `cua_browser_launch` | Start Chromium with a debugging port on an isolated profile; reuses an existing endpoint without navigating |
+| `cua_browser_pages` | List pages and their `targetId`s on the debugging port |
+| `cua_browser_goto` | Navigate, wait for a stable loaded document, and verify the landing URL |
+| `cua_browser_observe` | List main-document controls with role, name, state and references valid for about two minutes |
+| `cua_browser_fill` | Fill a field via `Input.insertText`; CJK and emoji bypass the IME and the clipboard |
+| `cua_browser_click` | Send real mouse events to the centre of a uniquely matched, visible, unobstructed element |
+| `cua_browser_key` | Send Enter / Tab / Escape / Backspace / arrow keys |
+| `cua_browser_read` | Read the text of a selector or the whole page |
+| `cua_browser_screenshot` | Capture through the render pipeline, even when the window is hidden or covered |
 
-Use `cua_browser_observe` to list main-document controls by role, accessible name and state. It returns up to 100 by default (`limit`: 1–200), without field values. Pass exactly one `ref` or CSS `selector` to click or fill. A reference binds the current port, target, document and node for up to two minutes. A new observation of that tab replaces its references. On `STALE_REF`, observe again; there is no selector fallback.
+## Configuration
 
-Run `cua_browser_pages` and pass the page’s `targetId` (not its list number) to `observe`, `goto`, `fill`, `click`, `key`, `read` or `screenshot`. An exact ID takes precedence over `tab`; a missing ID returns `TARGET_CLOSED` without fallback. Without an ID, the case-insensitive URL substring `tab` must match exactly one page. Omit both only when there is one page. On `AMBIGUOUS_TAB` or `TAB_NOT_FOUND`, list pages again and select an ID.
-
-`cua_browser_goto` checks the navigation response, waits for a stable, complete document and compares the actual URL to the normalized destination. A redirect or timeout is not confirmed; inspect the reported URL before retrying.
-
-Cancelling a CDP operation interrupts pending requests and polling. Keys and buttons already sent are released where the connection allows. Cancellation does not undo a dispatched action; inspect the page before retrying.
-
-Click and fill require one visible, enabled CSS match. After scrolling, its center must hit the element or a descendant. Fill also requires an editable text field that retains focus.
-
-Type and fill receipts omit the input and read-back text. Desktop and browser screenshots use random temporary PNG names by default, create files with mode 0600 and never overwrite an existing path. Both can return image attachments to compatible models.
-
-**Action receipts.** The response remains `{ ok, result }`. A successful dispatch does not prove the intended effect. Pixel changes, animations, URL changes after a click and DOM mutations are observations only. The progress card distinguishes confirmed, dispatched, refused, partial and failed actions. Observe again before retrying interrupted input.
-
-Window enumeration and capture do not require XTEST. Captures use the current root dimensions, including after a display resize. On disconnect, only read-only X11 requests can retry once. Input is never replayed and old control snapshots must be refreshed.
-
-### Yielding to desktop input
-
-On local X11, activation, pointer actions, key input and paste share a per-user, per-display lock across plugin processes. They require 800 ms of idle time, waiting at most 10 seconds for the lock and idle check. Missing activity signals or takeover return `USER_BUSY`. XScreenSaver measures initial idle; during dispatch XI2 events are compared against expected XTEST events. This is not a guarantee against simultaneous input. Reads, AT-SPI actions and CDP bypass the wait.
-
-For an opt-in, private Xvfb/Cinnamon check, run `scripts/isolated-cinnamon.sh`. The takeover test uses a second synthetic input client, not physical hardware.
-
-## Desktop workflow
-
-Use `cua_linux_wait` with `wid` and `condition: "visible"` or `"focused"` for a window. With a current `snapshot` and `element`, check `focused`, `enabled`, `showing`, `checked`, `selected` or `editable`. Set `expected: false` to wait for the opposite. The read-only wait preserves the snapshot, supports cancellation and returns `WAIT_TIMEOUT` after `timeoutMs` (default 5000, maximum 30000).
-
-For `cua_linux_input`, supply `wid`, `text`, and `mode` (`replace` or `insert`). Prefer a `snapshot` and `element` from observation: both modes read back the result; insert requires an unselected caret. Failed or stale targets never fall back. Without a target, only insert is allowed: printable ASCII uses the focused window, and other text requires `allowClipboard: true` to replace the clipboard. Focused input can replace an existing selection and is reported as dispatched, not verified.
-
-Use `cua_linux_observe` with `name` (substring), `role` (exact) and `interactive: true` (editable or actionable). Both string filters ignore case. `limit` bounds the scan before filtering; check `scanned` and `truncated` before concluding a control is absent. `parentId` is null if the parent was filtered out; `bounds` uses screen coordinates, not window-local input coordinates. Text is off by default. Set `textLimit` to 1–512 characters and check `textTruncated`. Password names and values are excluded.
-
-Run `scripts/isolated-cinnamon.sh --xed` to exercise this workflow in a private Xed session.
-
-Keyboard input binds the initially focused X11 window even without `wid`. Typing preflights all printable ASCII against the keyboard map. A focus change stops further keys. Cancellation stops new keys, clicks and scroll steps while releasing held inputs. Check partial dispatch counts before retrying.
-
-1. List windows with `cua_linux_windows`, then observe the chosen window with `cua_linux_observe`.
-2. Pass the returned snapshot and element ID to `cua_linux_element`. Observe again after dispatch. Text replacement distinguishes a match, a mismatch and unavailable read-back. For actions, optionally set `expectState` to `checked`, `selected` or `focused` for a single post-action check. An unavailable or delayed result does not trigger another action.
-3. If the window or control is unavailable through AT-SPI, take a screenshot. Image-capable DSH routes with an attachment store can receive the PNG directly. Coordinate actions check the actual pointer target. For keyboard actions pass `wid` to require the target to have focus.
-4. X11 samples post-action pixels for up to 400 ms of scheduled waits. Changes are observations and may come from animations. Confirm the intended result before repeating an action.
-
-## Desktop progress card
-
-In an X11 DSH session, the upper-right card displays the session title, current CUA operation, and its result. To set a task title, call `cua_linux_progress` with `action: "start"` and a short `task`. Pass `total` only when the expected number of CUA calls is known. The card dismisses shortly after the DSH turn ends. Use `action: "finish"` to report a task result explicitly.
-
-X11 clicks and scrolls show a short mouse-control banner at the top of the pointer’s monitor. Clicks also show an arrow and ring at the actual click location. These overlays pass through mouse input, leave keyboard focus with the current window, and hide during `cua_linux_screenshot`. Rendering requires GTK 3 and Cairo bindings for system Python (Ubuntu/Debian packages `gir1.2-gtk-3.0` and `python3-gi-cairo`). Set `DSH_CUA_PROGRESS=0` before starting the host to disable it. CUA tools continue to work when rendering dependencies are unavailable.
+| Variable | Default | Purpose |
+|---|---|---|
+| `DISPLAY` | inherited | The X11 session to operate, e.g. `:1` |
+| `CUA_CHROME` | searched on `PATH` | Absolute path to the Chromium executable for the browser channel |
+| `DSH_CUA_PROGRESS` | enabled | Set to `0` before starting the host to disable the progress card and takeover overlays |
 
 ## Known limits
 
-- **X11 only.** Native Wayland windows ignore XTEST. `cua_linux_probe` reports whether
-  `/dev/uinput` or libei are available; a Wayland backend is not implemented yet.
-- **Control coverage depends on the application.** Window matching uses the X11 PID and title. An unambiguous window may also match an AT-SPI frame with the same title exposed by a descendant process. The X11 screenshot is cropped from the visible desktop and can include overlapping windows.
-- **X11 input uses the system pointer and keyboard focus.** Click and scroll request focus by default if the target is not already focused. `cua_linux_type` takes ASCII. For Unicode use an editable element or `cua_linux_paste` where the app accepts Ctrl+V.
-- **New tools need a restart.** The harness does not re-run a plugin's `apply()` for an
-  already-loaded bundle, so upgrading the package requires restarting DSH.
+- **X11 only.** Native Wayland windows ignore XTEST; a Wayland backend is not implemented.
+- **Control coverage depends on the application.** AT-SPI matching uses window PID and title. Games, custom-drawn UIs and some Electron apps may expose no controls, leaving only screenshot plus coordinates.
+- **Screenshots come from the visible desktop.** Overlapping windows appear in desktop captures; browser-channel screenshots are unaffected.
+- **X11 input is global.** Click and scroll bring the target window to the front by default, which takes focus. Keyboard input stays bound to the initially focused window and stops if focus changes.
+- **Takeover is not a concurrency guarantee.** Idle checks, the cross-process lock and XI2 comparison catch most mid-action interruptions but cannot eliminate races with simultaneous input.
+- **Character-by-character desktop typing is printable ASCII only.** Unicode needs targeted control input or clipboard paste; the browser channel has no such limit.
+- **No drag or press-and-hold yet.** Double-click is available as `cua_linux_click` with `count: 2`.
+- **Restart DSH after upgrading the plugin.** The host does not re-initialize an already loaded plugin.
+
+## Development
+
+```sh
+npm run check                          # per-file syntax check
+npm test                               # Node unit tests
+python3 -B tests/atspi_test.py         # AT-SPI helper tests
+
+bash scripts/isolated-cinnamon.sh      # private Xvfb/Xtigervnc + Cinnamon: idle wait, cancellation, external input takeover
+bash scripts/isolated-cinnamon.sh --xed   # isolated Xed: input, stale references, clipboard ownership
+CUA_CHROME=/path/to/chrome node scripts/check-cdp-form.mjs   # local form in an isolated Chromium
+```
+
+The isolated scripts need `xauth`, `dbus-run-session`, Cinnamon and either Xvfb or Xtigervnc. The last two open real windows and a browser: run them only in an isolated session or a confirmed test environment, never against your daily desktop.
+
+`index.js` handles tool registration, argument validation and receipts. `lib/` is split by channel (`x11.js`, `atspi.py`, `cdp.js`) plus verification, arbitration, progress and related modules. `tests/` holds unit tests and `scripts/` holds real-session smoke scripts.
 
 ## License
 
-MIT
+[MIT](LICENSE)
+
+The early desktop and browser channels come from [ethanrise/dsh-cua-linux](https://github.com/ethanrise/dsh-cua-linux) (MIT); this repository substantially rewrites and extends them.

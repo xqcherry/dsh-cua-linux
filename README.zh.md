@@ -1,8 +1,38 @@
-# dsh-cua-linux（中文）
+# dsh-cua-linux
 
-[English](README.md)
+[![GitHub Releases](https://img.shields.io/github/v/release/xqcherry/dsh-cua-linux?label=GitHub%20Releases)](https://github.com/xqcherry/dsh-cua-linux/releases)
+[![Platform: Linux x64](https://img.shields.io/badge/Platform-Linux%20x64-informational)](#要求)
+[![License: MIT](https://img.shields.io/badge/License-MIT-success.svg)](LICENSE)
+[![Node.js ≥ 22.18](https://img.shields.io/badge/Node.js-%E2%89%A5%2022.18-339933.svg)](https://nodejs.org/en)
 
-给 DeepSeek Harness 补上 Linux（X11 / XWayland）的 computer-use 后端。
+[English](README.md) | 简体中文
+
+给 [DeepSeek Harness](https://github.com/deepseek-ai) 的 Linux 桌面操作插件（X11 / XWayland）：让 agent 看见并操作你的桌面应用与网页。
+
+> 状态：0.x 实验阶段，工具与行为可能调整。
+
+## 特性
+
+- **桌面通道**：列出窗口、读取 AT-SPI 控件树、截图、激活窗口、点击、滚动、按键、输入文本并读回校验。
+- **浏览器通道**：通过 Chromium DevTools Protocol（CDP）观察网页控件、填表、点击、读取正文、截图；不依赖窗口是否可见。
+- **精确寻址**：窗口 ID、控件快照加元素 ID、短期元素引用；目标失效或快照过期会明确拒绝，不会猜一个候选。
+- **可中断**：输入前等待桌面空闲 800 ms，按用户和显示器跨进程互斥；操作中途检测到你的输入会立即停止，并释放已按下的键和按钮。
+- **如实的回执**：区分已确认、已派发、未执行、部分派发与失败。画面变化、动画和 DOM 突变只作为观察证据，不等于操作成功。
+- **隐私**：回执不回显输入原文和剪贴板内容；密码控件的名称和值不返回；截图随机命名、权限 0600、不覆盖已有文件。
+- **可选浮层**：桌面进度卡，以及点击、滚动时的接管提示。
+
+## 要求
+
+| 项 | 说明 |
+|---|---|
+| 系统 | Linux，X11 会话；XWayland 下的 X11 应用也可用。原生 Wayland 应用不支持 |
+| Node.js | ≥ 22.18 |
+| DSH | 支持 0.2.x 与 0.3.x；最近在 0.3.0-rc.2 上验证 |
+| AT-SPI（可选） | 系统 Python 3 与 `python3-gi`、`gir1.2-atspi-2.0`（Ubuntu / Debian 包名） |
+| 进度卡（可选） | `python3-gi-cairo`、`gir1.2-gtk-3.0` |
+| 浏览器通道（可选） | Chrome、Chromium、Edge 或 Brave；推荐 Chrome for Testing。通过 `CUA_CHROME` 指定路径，或放进 `PATH` |
+
+AT-SPI 和进度卡的依赖缺失时，只有对应能力不可用，其余工具照常工作。
 
 ## 安装
 
@@ -10,110 +40,104 @@
 dsh plugin add xqcherry/dsh-cua-linux
 ```
 
-要求：X11 会话（或 XWayland）、Node ≥ 22.18。AT-SPI 工具需要系统 Python 3 和 GObject/AT-SPI 绑定（Ubuntu/Debian 对应 `python3-gi`、`gir1.2-atspi-2.0`）。X11 和 CDP 工具可独立运行。
+安装或升级后重启 DSH 才会加载新插件。重启后可以在对话里让 agent「列出当前窗口」，或调用 `cua_linux_probe` 查看各项能力状态。
 
-### 作为服务运行
+### 在 systemd 服务中运行
 
-在宿主服务中设置目标 X11 会话的 `DISPLAY`（例如 TigerVNC 的 `:1`），不要直接沿用登录终端的值。服务需有 X 授权，AT-SPI 还需访问会话总线。如果 systemd 的 `PrivateTmp=yes` 隔离了 X 套接字，可保留隔离，在宿主服务的 `[Service]` 下添加 `BindPaths=/tmp/.X11-unix`。若服务的 PATH 找不到 Chromium，设置 `Environment=CUA_CHROME=/浏览器绝对路径`。修改服务覆盖配置后重新加载 systemd 并重启服务。在 DSH 内运行 `cua_linux_probe`，确认测试窗口后再输入。探测可用不代表物理接管已验证。
+把服务的 `DISPLAY` 指向真正要操作的桌面会话（例如 TigerVNC 的 `:1`），并确保服务有该会话的 X 授权；AT-SPI 还需要能访问会话总线。如果服务开启了 `PrivateTmp=yes`，在 `[Service]` 下加一行 `BindPaths=/tmp/.X11-unix`，否则 X11 连接会找不到套接字。Chromium 不在服务 `PATH` 中时，设置 `Environment=CUA_CHROME=/绝对路径/chrome`。改完执行 `systemctl --user daemon-reload && systemctl --user restart dsh`。
 
-## 操作通道
+## 使用
 
-| 通道 | 适用 | 原理 |
+在 DSH 对话里直接用自然语言描述任务即可，agent 会自行选择工具。例如：
+
+- 「列一下当前桌面的窗口，截个全屏」
+- 「在 xed 里把 notes.txt 的第二段改成……」
+- 「打开这个网址，把表单填好并提交，告诉我结果」
+
+建议的协作方式：
+
+1. **先观察再动手。** 桌面任务先列窗口、读控件快照，再对具体元素操作；读不到控件时再退回截图加坐标。
+2. **以回执为准。** 回执说「已派发但未确认」时，让 agent 重新观察，不要直接重试。
+3. **随时接管。** agent 操作期间你在桌面里动一下鼠标或按一个键，它会停下来并返回 `USER_BUSY`。被中断后先确认当前状态。
+
+浏览器通道默认启动一个**独立 profile** 的 Chromium，不继承你日常浏览器的登录状态。要操作已登录的网页，可以用桌面通道操作现有窗口，或让日常浏览器带 `--remote-debugging-port` 启动后再让工具连接。
+
+## 工具
+
+### 桌面（X11 / AT-SPI）
+
+| 工具 | 作用 |
+|---|---|
+| `cua_linux_probe` | 只读探测：X11、XTEST、AT-SPI、CDP、进度卡、输入仲裁的状态（available / unavailable / unknown） |
+| `cua_linux_windows` | 列出可见窗口：ID、程序名、标题、位置、尺寸、叠放顺序 |
+| `cua_linux_observe` | 读取窗口的 AT-SPI 控件快照与元素 ID，可按名称、角色、可交互筛选，按需读取限定长度正文 |
+| `cua_linux_element` | 触发控件动作，或替换可编辑控件的 Unicode 文本并读回校验 |
+| `cua_linux_input` | 对指定控件或焦点窗口执行 `replace` / `insert`，优先用观察结果并读回校验 |
+| `cua_linux_wait` | 只读等待窗口可见、聚焦或控件状态成立，支持超时与取消 |
+| `cua_linux_screenshot` | 截取整屏或指定窗口，PNG 可返回给支持图像的模型 |
+| `cua_linux_activate` | 把窗口提到前台并确认键盘焦点，不点击 |
+| `cua_linux_click` | 在窗口内坐标点击（左 / 中 / 右键，可多次），点击前校验指针落点 |
+| `cua_linux_scroll` | 在窗口内坐标处垂直或水平滚动 |
+| `cua_linux_key` | 发送组合键或命名按键，如 `ctrl+t`、`Return`、`Escape` |
+| `cua_linux_type` | 向焦点窗口逐字输入可打印 ASCII |
+| `cua_linux_paste` | 向焦点窗口粘贴 Unicode（会改写系统剪贴板） |
+| `cua_linux_progress` | 设置进度卡的任务标题和总步数，或报告最终结果 |
+
+中文等非 ASCII 文本在桌面上走 `cua_linux_input`、`cua_linux_element` 或 `cua_linux_paste`；`cua_linux_type` 只接受 ASCII。目标输入框开着中文输入法时，直接键入的 ASCII 可能进入输入法候选串。
+
+### 浏览器（Chromium CDP）
+
+启动或指定目标页后，用 `cua_browser_pages` 取得 `targetId`，再把它传给其余工具；引用在页面重新加载或节点被替换后失效。
+
+| 工具 | 作用 |
+|---|---|
+| `cua_browser_launch` | 在独立 profile 上启动带调试端口的 Chromium；端口已有服务时复用且不导航 |
+| `cua_browser_pages` | 列出调试端口上的页面与 `targetId` |
+| `cua_browser_goto` | 导航，等待文档加载稳定，并核对实际落地地址 |
+| `cua_browser_observe` | 读取主文档控件的角色、名称、状态及有效期约两分钟的引用 |
+| `cua_browser_fill` | 通过 `Input.insertText` 填写输入框，中文和 emoji 不经过输入法、不占剪贴板 |
+| `cua_browser_click` | 向唯一匹配、可见、未遮挡的元素中心发送真实鼠标事件 |
+| `cua_browser_key` | 发送 Enter / Tab / Escape / Backspace / 方向键 |
+| `cua_browser_read` | 读取指定选择器或整页正文 |
+| `cua_browser_screenshot` | 经渲染管线截图，窗口隐藏或被遮挡时也可用 |
+
+## 配置
+
+| 环境变量 | 默认 | 说明 |
 |---|---|---|
-| **CDP** | Chromium / Edge / Electron 页面 | DevTools Protocol，走 Node 内置 `fetch` + `WebSocket`，零依赖 |
-| **AT-SPI** | 暴露可访问控件的桌面应用 | 按窗口读控件树、执行控件动作、写入并读回 Unicode |
-| **X11** | 其他一切 | 纯 JS 的 `x11` 包直连 X server，XTEST 注入 |
+| `DISPLAY` | 继承宿主 | 要操作的 X11 会话，如 `:1` |
+| `CUA_CHROME` | 在 `PATH` 中查找 | 浏览器通道使用的 Chromium 可执行文件绝对路径 |
+| `DSH_CUA_PROGRESS` | 开启 | 设为 `0` 后重启宿主，关闭桌面进度卡与提示浮层 |
 
-浏览器场景不要用像素：selector 定位、`insertText` 免输入法、视口坐标与窗口是否可见无关。
-实测同一个搜索任务，X11 通道输中文要 1263ms（剪贴板握手），CDP 是 `insertText` 立即完成。
+## 已知限制
 
-`cua_browser_goto` 检查导航响应，等待文档加载完成并稳定，再比对实际 URL 和规范化的目标地址。重定向或等待超时不算已确认，请先核对落地地址。
+- **只支持 X11。** 原生 Wayland 窗口收不到 XTEST 事件；Wayland 后端尚未实现。
+- **控件覆盖取决于应用。** AT-SPI 按窗口 PID 和标题匹配，自绘界面、游戏和部分 Electron 应用可能读不到控件，只能退回截图加坐标。
+- **截图取自可见桌面。** 目标窗口被其他窗口遮挡时会拍进遮挡内容；浏览器通道的截图不受此影响。
+- **X11 输入是全局的。** 点击和滚动默认会先把目标窗口提到前台，会抢走焦点；键盘输入会绑定开始时的焦点窗口，焦点变化即停止。
+- **接管不是并发保证。** 空闲检测、跨进程锁和 XI2 事件比对能发现大多数中途接管，但不能保证消除同时输入的竞态。
+- **桌面逐字输入只支持可打印 ASCII。** Unicode 需要走控件定向输入或剪贴板粘贴；浏览器通道不受限。
+- **暂无拖拽和长按。** 双击可用 `cua_linux_click` 的 `count: 2`。
+- **升级插件后需要重启 DSH。** 宿主不会对已加载的插件重新执行初始化。
 
-取消 CDP 操作会中断请求等待和轮询。只要连接仍可用，插件会释放自己已按下的键和按钮。取消不会撤回已派发的操作，请重新观察页面后再决定是否重试。
+## 开发
 
-点击和填写要求 CSS 选择器只匹配一个可见、启用的元素，滚动后中心点必须命中该元素或其子元素。填写还要求输入框可编辑并保持焦点。
+```sh
+npm run check                          # 逐文件语法检查
+npm test                               # Node 单元测试
+python3 -B tests/atspi_test.py         # AT-SPI 辅助程序测试
 
-输入和填写回执不含输入或读回原文。桌面与浏览器截图默认在临时目录随机命名，新建 PNG 权限为 0600，不覆盖已有文件。两者均可向支持图像的模型返回附件。
+bash scripts/isolated-cinnamon.sh      # 私有 Xvfb/Xtigervnc + Cinnamon：空闲等待、取消、外部输入接管
+bash scripts/isolated-cinnamon.sh --xed   # 独立 Xed：输入、失效引用、剪贴板所有者
+CUA_CHROME=/path/to/chrome node scripts/check-cdp-form.mjs   # 独立 Chromium 本地表单
+```
 
-`cua_linux_probe` 分别报告 X11、XTEST、AT-SPI、CDP、进度卡及输入让行的状态：`available`（可用）、`unavailable`（不可用）或 `unknown`（未知）。CDP 必须返回本地 DevTools 版本信息，端口开放本身不算可用。辅助程序初始化成功不代表某个应用提供控件或进度卡已显示。
+隔离脚本需要 `xauth`、`dbus-run-session`、Cinnamon，以及 Xvfb 或 Xtigervnc。后两个脚本会打开真实窗口和浏览器，请只在隔离会话或已确认的测试环境中运行，不要指向日常桌面。
 
-**操作回执。** 返回格式仍为 `{ ok, result }`。派发成功不等于效果已确认。画面变化、动画、点击后 URL 改变和 DOM 突变都只作观察证据。进度卡区分已确认、已派发、未执行、部分派发与失败。中断后请先重新观察，不要直接重试。
+`index.js` 负责工具注册、参数校验与回执；`lib/` 按通道拆分为 `x11.js`、`atspi.py`、`cdp.js` 及验证、仲裁、进度等模块；`tests/` 与 `scripts/` 分别存放单元测试和实机冒烟脚本。
 
-枚举窗口和截图不依赖 XTEST。截图按当前根窗口尺寸裁剪，适应显示布局变化。断线时只有只读 X11 请求可重试一次，不重放输入；原控件快照需要重新观察。
+## 许可
 
-### 桌面输入让行
+[MIT](LICENSE)
 
-本地 X11 的激活、指针操作、按键和粘贴按用户及显示器跨插件进程互斥。启动前要求空闲 800 毫秒，等锁和等空闲合计最多 10 秒。活动状态不可用或发现接管时返回 `USER_BUSY`。开始前用 XScreenSaver 测空闲，操作期间将 XI2 事件与本次预期的 XTEST 输入比对。该机制不能保证消除同时输入的竞态。只读、AT-SPI 定向操作和 CDP 不等全局空闲。
-
-可按需运行 `scripts/isolated-cinnamon.sh` 在独立 Xvfb 和 Cinnamon 中验收。接管测试使用第二个模拟输入客户端，不等同于物理键鼠实测。
-
-## 桌面操作流程
-
-用 `cua_linux_wait` 的 `wid` 和 `condition` 等待窗口可见（`visible`）或聚焦（`focused`）。传入当前 `snapshot` 和 `element` 时可等待控件的 `focused`、`enabled`、`showing`、`checked`、`selected` 或 `editable` 状态。用 `expected: false` 等待相反状态。只读等待不消耗快照，可取消；`timeoutMs` 默认 5000、最大 30000 毫秒，超时返回 `WAIT_TIMEOUT`。
-
-调用 `cua_linux_input` 时传 `wid`、`text` 和 `mode`（`replace` 整体替换，`insert` 在光标处插入）。优先传观察得到的 `snapshot` 和 `element`，两种模式均读回验证；定向插入要求没有选区。目标失效或操作失败不回退。未指定控件时仅支持插入：可打印 ASCII 发往焦点窗口，其他文本须明确传 `allowClipboard: true` 才会覆盖剪贴板。焦点输入可能替换现有选区，回执仅表示已派发。
-
-用 `cua_linux_observe` 的 `name`（子串）、`role`（精确角色名）和 `interactive: true`（可编辑或有动作）筛选控件。字符串匹配忽略大小写。`limit` 限制筛选前扫描的节点数，未找到目标时先看 `scanned` 和 `truncated`。父节点被过滤时 `parentId` 为空；`bounds` 为屏幕坐标，不是点击所需的窗口内坐标。默认不读正文，按需设置 `textLimit`（1–512 字符）并查看 `textTruncated`。密码控件不返回名称或内容。
-
-可用 `scripts/isolated-cinnamon.sh --xed` 在独立 Xed 会话验收。
-
-即使省略 `wid`，键盘输入也会绑定开始时的 X11 焦点窗口。逐字输入前会按键盘映射预检整段可打印 ASCII。焦点改变后停止发键；取消后停止后续按键、点击和滚动，并释放已按下的键和按钮。中途停止时请核对已派发数量，不要直接重放。
-
-1. 用 `cua_linux_windows` 找到目标窗口，再用 `cua_linux_observe` 读取控件。
-2. 将返回的快照和元素 ID 传给 `cua_linux_element`，执行控件动作或替换文本。动作后重新观察，文本替换区分读回匹配、不匹配和无法读回。执行动作时可传 `expectState`（`checked`、`selected` 或 `focused`），派发后检查一次目标状态。读回不可用或状态延迟不会触发自动重试。
-3. 控件缺失时，用 `cua_linux_screenshot` 截图并按坐标操作。截图前可用 `cua_linux_activate` 激活窗口并确认焦点，避免点击浏览器标签栏。支持图像且配置附件存储的 DSH 模型可以直接收到截图。点击和滚动会校验指针命中。键盘工具传入 `wid` 后会校验焦点。可用 `cua_linux_paste` 粘贴 Unicode，工具会替换系统剪贴板。
-4. X11 动作后会短时采样画面，有像素变化时提前返回。动画也会引起变化，继续操作前仍需确认实际结果。
-
-## 启动浏览器
-
-`cua_browser_launch` 复用已确认的 DevTools 端口时不会打开指定 URL。端口被其他服务占用或状态不明时拒绝启动。确认端口未监听后，优先使用 `CUA_CHROME`，否则从 `PATH` 查找 Chrome、Chromium、Edge 或 Brave。每次启动使用独立临时配置目录（0700），最多等待 DevTools 就绪 25 秒。取消或超时时请求终止本次启动的进程，插件观察到子进程退出时尝试清理临时目录。
-
-## 选择浏览器标签页
-
-用 `cua_browser_observe` 读取主文档控件的角色、无障碍名称和状态，默认上限 100 个（`limit`：1–200），不返回输入值。点击或填写时在 `ref` 和 CSS `selector` 中二选一。引用绑定端口、标签页、文档和节点，最长有效两分钟，重新观察同一标签页会替换旧引用。收到 `STALE_REF` 后须重新观察，不会自动回退到选择器。
-
-先调用 `cua_browser_pages`，把目标页的 `targetId`（不是列表序号）传给 `observe`、`goto`、`fill`、`click`、`key`、`read` 或 `screenshot`。指定 ID 时只做精确匹配，失效返回 `TARGET_CLOSED`，不回退到 `tab`。未传 ID 时，`tab` 按 URL 子串匹配，忽略大小写且必须唯一；两者都省略时只允许有一个页面。若收到 `AMBIGUOUS_TAB`（多页匹配）或 `TAB_NOT_FOUND`（未找到），请重新列页并选定 ID。
-
-## 桌面进度卡
-
-在 X11 会话内调用 CUA 工具时，主显示器右上角会显示半透明卡片，包含会话标题、当前步骤和执行结果。需要指定总任务时，可让 Agent 先调用 `cua_linux_progress`，传入 `action: "start"` 和简短的 `task`。只有显式提供 `total` 才显示总步数，计数以插件工具调用为单位。DSH 会话结束后卡片短暂停留并收起，也可用 `action: "finish"` 报告最终结果。
-
-X11 点击和滚动时，光标所在的显示器顶部会短暂显示「DSH 鼠标接管中」。点击位置同时显示箭头和光圈，方便区分 DSH 的点击和自己的操作。读窗口、截图、AT-SPI 控件操作和 CDP 不会触发这两项鼠标提示。
-
-这些浮层不接收焦点或鼠标输入，`cua_linux_screenshot` 会临时隐藏它们。绘制需要系统 Python 的 GTK 3 和 Cairo 绑定（Ubuntu/Debian 对应 `python3-gi-cairo` 和 `gir1.2-gtk-3.0`）。设置 `DSH_CUA_PROGRESS=0` 后重启宿主即可关闭。缺少绘制依赖时，CUA 工具仍可使用。
-
-## 已知边界
-
-- **只支持 X11**。原生 Wayland 窗口收不到 XTEST 事件；`cua_linux_probe` 会报告 `/dev/uinput`
-  和 libei 的可用性，Wayland 后端尚未实现
-- **窗口和控件覆盖取决于应用**。AT-SPI 按 X11 窗口的 PID 和标题匹配。窗口唯一时，也可匹配其子进程暴露的同名控件树。X11 截图取自可见桌面，会包含遮挡。
-- **X11 注入是全局的**：事件发给焦点窗口，所以工具默认会先激活目标窗口（代价是抢焦点）
-- **新工具要重启才生效**：宿主不会对已加载的插件重跑 `apply()`，升级包后需重启 DSH
-
-## 踩过的坑（写给下一个维护者）
-
-1. **XTEST `FakeInput` 的第 4 个参数是 root window，不是可选的窗口 id。**
-   传 `0` 时鼠标移动和点击居然还能用，按键却会被服务器静默丢弃。
-
-2. **`X.require('xtest')` 必须传回调**，不传会在扩展加载完成时抛
-   `TypeError: callback is not a function`，栈指向 xcore 内部。
-
-3. **`XRaiseWindow` 在 mutter 下无效**，置顶必须发 EWMH `_NET_ACTIVE_WINDOW`，
-   且 `source indication` 用 `2`（pager）才不会被防焦点窃取拦下。
-
-4. **对子窗口 `GetImage` 在 compositor 下常拿到黑图**，稳定做法是抓 root 再按窗口几何裁剪。
-
-5. **只等 selector 出现会截到空白页**。点提交后页面开始导航，旧文档里的 selector 仍然命中，
-   于是读/截到的是导航后的新页。必须等「readyState=complete 且 body 文本长度稳定」。
-
-6. **同一 profile 不能起第二个 Chrome**：单例锁会把新进程变成"把 URL 转给已有实例然后退出"，
-   `--remote-debugging-port` 自然起不来。
-
-7. **`pkill -f <pattern>` 会匹配到执行它的 shell 自己**，用 `pkill -f 'cua-[a-z0-9]'` 规避。
-
-8. **目标输入框开着中文输入法时，ASCII 会进入候选串**（composition）而不是直接上屏，
-   这是真实环境行为，不是插件 bug。
-
-## License
-
-MIT
+桌面与浏览器通道的早期版本来自 [ethanrise/dsh-cua-linux](https://github.com/ethanrise/dsh-cua-linux)（MIT），本仓库在此基础上做了较大幅度的重写与扩展。
