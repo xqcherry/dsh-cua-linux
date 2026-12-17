@@ -11,6 +11,8 @@ A Linux desktop-automation plugin (X11 / XWayland) for [DeepSeek Harness](https:
 
 > Status: experimental 0.x. Tools and behavior may change.
 
+> Listed in the community plugin marketplace: [dsh-cua-linux on awesome-dsh-plugin](https://awesome-dsh-plugin.com/p/xqcherry/dsh-cua-linux/)
+
 ## Features
 
 - **Desktop channel**: list windows, read AT-SPI control trees, take screenshots, activate windows, click, scroll, press keys, and type text with read-back verification.

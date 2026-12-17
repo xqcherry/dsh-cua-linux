@@ -1,7 +1,7 @@
 {
   "name": "dsh-cua-linux",
   "version": "0.4.0",
-  "description": "Linux (X11/XWayland) computer-use backend for DeepSeek Harness: window enumeration, screenshots, XTEST input injection, and a CDP channel for Chromium.",
+  "description": "Linux (X11/XWayland) computer-use backend for DeepSeek Harness: window enumeration, screenshots, XTEST input injection, and a CDP channel for Chromium. Plugin marketplace: https://awesome-dsh-plugin.com/p/xqcherry/dsh-cua-linux/",
   "type": "module",
   "main": "index.js",
   "license": "MIT",

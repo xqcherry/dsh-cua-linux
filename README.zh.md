@@ -11,6 +11,8 @@
 
 > 状态：0.x 实验阶段，工具与行为可能调整。
 
+> 已上架社区插件市场：[dsh-cua-linux · awesome-dsh-plugin](https://awesome-dsh-plugin.com/p/xqcherry/dsh-cua-linux/)
+
 ## 特性
 
 - **桌面通道**：列出窗口、读取 AT-SPI 控件树、截图、激活窗口、点击、滚动、按键、输入文本并读回校验。
