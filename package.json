@@ -1,6 +1,6 @@
 {
   "name": "dsh-cua-linux",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Linux (X11/XWayland) computer-use backend for DeepSeek Harness: window enumeration, screenshots, XTEST input injection, and a CDP channel for Chromium. Plugin marketplace: https://awesome-dsh-plugin.com/p/xqcherry/dsh-cua-linux/",
   "type": "module",
   "main": "index.js",
@@ -53,7 +53,8 @@
     "bench:observe-after": "node scripts/bench-observe-after.mjs",
     "smoke:x11": "node scripts/smoke-x11.mjs",
     "smoke:cdp": "node scripts/smoke-cdp.mjs",
-    "check": "node --check index.js && node --check lib/*.js && node --check lib/flow/*.js"
+    "check": "find index.js lib -name \"*.js\" -type f -print0 | xargs -0 -n1 node --check",
+    "verify": "npm run check && npm test && python3 -B tests/atspi_test.py"
   },
   "dependencies": {
     "x11": "^4.4.0"

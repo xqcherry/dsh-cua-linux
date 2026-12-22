@@ -115,3 +115,9 @@
 - 隔离复测：`bash scripts/isolated-cinnamon.sh` 检查空闲等待、取消和独立客户端打断；加 `--xed` 检查输入、失效目标和剪贴板。优先 Xvfb，缺失时用仅监听私有 Unix 套接字的 Xtigervnc。浏览器用 `CUA_CHROME=/path/to/chromium node scripts/check-cdp-form.mjs`，只测独立配置的本地页面。
 - P0：在获准的空白编辑器中分别于连续输入、重复点击期间移动物理鼠标、按实体键或从 DSH 取消。每轮重新观察焦点；核对后续派发停止、按键和按钮释放、部分执行回执与窗口结果一致。单独记录 VNC 客户端接管，不替代物理设备；连续输入一项已通过（见交接表），连续点击期间接管与 DSH 取消待测。
 - P1：在真实 DSH Desktop 运行两步任务并分别完成、取消；检查进度卡、提示条和点击标记的位置、穿透、焦点、截图排除及收起。双屏分别验证主副屏及不同分辨率；交换布局后重新观察窗口，核对截图、点击和提示都落在指定目标。
+
+## GitHub 发包流程
+
+1. 同步 `package.json`、`package-lock.json` 和 `CHANGELOG.md` 的版本。运行 `npm ci`、`npm run verify` 和 `bash scripts/pack-release.sh`。最后一条命令输出私有临时目录，内含发布说明、安装包及校验文件。
+2. 推送主分支后，确认 CI 在 Node 22.18.0 和 24 均通过。仅在明确要求发布时，为该提交创建并推送与版本一致的 `vX.Y.Z` 标签。release 工作流重新验证并发布 GitHub Release，不发布上游同名 npm 包。
+3. 在空目录用 `gh release download vX.Y.Z -R xqcherry/dsh-cua-linux -p 'dsh-cua-linux.tgz*'` 下载两个附件，再运行 `sha256sum -c dsh-cua-linux.tgz.sha256`。

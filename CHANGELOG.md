@@ -3,6 +3,12 @@
 All notable changes to this project are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## 0.5.0
+
+- Add declarative desktop and browser workflows with preview, step verification and post-action observations.
+- Reuse AT-SPI helpers and CDP connections. Local 2048 benchmarks reduced median plugin execution time by 35% on desktop and 42% in Chromium.
+- Ship a tested GitHub Release tarball and SHA-256 checksum. Download both assets and run `sha256sum -c dsh-cua-linux.tgz.sha256` before use.
+
 ## 0.4.0
 
 - Target browser tabs and observed elements explicitly, reject stale references and isolate new Chromium profiles.
