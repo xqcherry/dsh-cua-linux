@@ -22,12 +22,16 @@ Restart DSH after installing or upgrading, then try:
 
 If the target is missing, ask DSH to run `cua_linux_probe` to check available capabilities.
 
-## Usage tips
+## Choose how to interact
 
-- **Desktop:** Prefer named controls. If an app exposes none, use screenshots and coordinates. Desktop screenshots include any windows covering the target.
-- **Browser:** A newly launched Chromium instance uses a separate profile without your usual logins. Confirm the target tab before acting.
-- **Multi-step tasks:** Both `cua_linux_flow` and `cua_browser_flow` default to preview. After checking the target, use `mode: "execute"` to run the steps.
-- **Taking over:** When the plugin detects your mouse or keyboard input, it stops further desktop input. After `USER_BUSY` or an unverified dispatch, check the current state before retrying to avoid duplicate submissions.
+| Task | Approach | What to expect |
+|---|---|---|
+| Use an open desktop app | Locate the window and named controls, then fall back to screenshots and coordinates if needed. | Desktop screenshots include windows covering the target. |
+| Fill a form or read a web page | Select a Chromium tab via CDP. | Newly launched browsers use a separate profile without your usual logins. |
+
+**Preview multi-step tasks.** By default, `cua_linux_flow` and `cua_browser_flow` validate targets without sending input. Use `mode: "execute"` once you have checked the target.
+
+**Check before retrying.** The plugin stops further desktop input when it detects your mouse or keyboard activity. After `USER_BUSY` or an unverified dispatch, check the current state to avoid duplicate submissions.
 
 ## Optional setup
 
@@ -48,7 +52,7 @@ Local 2048 benchmark, 20 runs per method. Figures show individual calls → work
 | Desktop (GTK 3) | 1,556 → 1,006 ms (−35%) | 11 → 2 |
 | Browser (headless Chromium) | 46.2 → 26.9 ms (−42%) | 4 → 1 |
 
-[Benchmark details and reproduction steps](ROADMAP.md)
+## Tool reference
 
 <details>
 <summary>View all tools (15 desktop, 10 browser)</summary>
