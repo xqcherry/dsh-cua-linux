@@ -21,6 +21,7 @@ A Linux desktop-automation plugin (X11 / XWayland) for [DeepSeek Harness](https:
 - **Interruptible**: input waits for 800 ms of desktop idle time and is mutually exclusive across plugin processes per user and display. Input from you during an action stops it immediately and releases held keys and buttons.
 - **Honest receipts**: confirmed, dispatched, not executed, partially dispatched, and failed are kept distinct. Pixel changes, animations and DOM mutations are observations, not proof of success.
 - **Privacy**: receipts never echo typed text or clipboard contents; password controls return neither names nor values; screenshots use random names, mode 0600, and never overwrite files.
+- **Workflow speedups**: following skydive's optimization approach, multi-step actions run as one declarative workflow that reuses AT-SPI helper processes and CDP connections, observes right after actions, and briefly reuses read-only snapshots to cut model round trips and startup overhead.
 - **Optional overlays**: a desktop progress card, plus a takeover notice when clicking or scrolling.
 
 ## Requirements
@@ -115,6 +116,37 @@ After launching or choosing a page, call `cua_browser_pages` to get a `targetId`
 
 `cua_browser_flow` binds an explicit `targetId` (or a unique `tab` substring) and reuses one CDP connection for the whole call. Steps support `fill`, `click`, `key` and `expect`; `fill` verifies the field value by read-back, and `expect` waits for a unique visible element, optionally matching a text substring. A workflow has at most 12 steps and defaults to `mode: "preview"` without input; pass `mode: "execute"` to run it. Navigation invalidates old element references, a disconnect never auto-submits again, and the connection is released when the workflow ends.
 
+## Measured performance
+
+The workflow layer follows skydive's optimization approach: multiple model round trips collapse into one declarative workflow, AT-SPI helper processes and CDP connections are reused, actions are observed immediately afterwards, and read-only snapshots are briefly reused inside a workflow.
+
+Real paired runs against a local 2048 game (traditional step-by-step tool calls vs workflow, 20 alternating runs each, both 20/20 successful):
+
+| Scenario | Metric | Step-by-step | Workflow | Change |
+|---|---|---:|---:|---:|
+| Desktop (isolated Xtigervnc + Cinnamon + GTK3 2048) | Median total time | 1555.83 ms | 1006.44 ms | **-35.31%** |
+| Desktop | P95 total time | 1849.32 ms | 1382.38 ms | **-25.25%** |
+| Desktop | Tool calls | 11 | 2 | **-81.82%** |
+| Desktop | Python helper starts | 11 | 2 | **-81.82%** |
+| Desktop | Result bytes | 45,967 B | 1,161 B | **-97.47%** |
+| Browser (real headless Chromium + local 2048) | Median total time | 46.17 ms | 26.92 ms | **-41.69%** |
+| Browser | P95 total time | 74.29 ms | 34.51 ms | **-53.55%** |
+| Browser | Tool calls | 4 | 1 | **-75.00%** |
+| Browser | CDP attach/close calls | 4 | 1 | **-75.00%** |
+| Browser | CDP requests | 26 | 16 | **-38.46%** |
+
+Notes:
+
+- Among paired runs where both sides succeeded, the median total-time reduction is **37.35%** on desktop and **50.39%** in the browser.
+- Timing covers plugin execution only, not real model generation or waiting; fewer tool calls also remove additional round-trip latency once a model is in the loop.
+- Desktop AT-SPI requests rose from 11 to 15 because the workflow verifies each step more thoroughly, and browser result bytes rose from 243 to 678 because of the structured JSON summary; both trade small internal work for fewer process/connection starts and lower end-to-end time.
+- Reproduce:
+
+```sh
+bash scripts/isolated-cinnamon.sh --bench-2048 20
+CUA_CHROME=/path/to/chrome node scripts/bench-2048-browser.mjs --runs=20
+```
+
 ## Configuration
 
 | Variable | Default | Purpose |
@@ -143,7 +175,9 @@ python3 -B tests/atspi_test.py         # AT-SPI helper tests
 
 bash scripts/isolated-cinnamon.sh      # private Xvfb/Xtigervnc + Cinnamon: idle wait, cancellation, external input takeover
 bash scripts/isolated-cinnamon.sh --xed   # isolated Xed: input, stale references, clipboard ownership
+bash scripts/isolated-cinnamon.sh --2048  # isolated GTK3 2048: declarative workflow with real AT-SPI
 CUA_CHROME=/path/to/chrome node scripts/check-cdp-form.mjs   # local form in an isolated Chromium
+CUA_CHROME=/path/to/chrome node scripts/check-2048-flow.mjs  # isolated Chromium 2048 workflow
 ```
 
 The isolated scripts need `xauth`, `dbus-run-session`, Cinnamon and either Xvfb or Xtigervnc. The last two open real windows and a browser: run them only in an isolated session or a confirmed test environment, never against your daily desktop.
