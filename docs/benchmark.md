@@ -1,6 +1,6 @@
 # 桌面 2048 基准 · Desktop 2048 benchmark
 
-[中文主页](../README.zh.md) · [English README](../README.md) · [Report](desktop-2048/report.md) · [Raw samples](desktop-2048/samples.json) · [Environment](desktop-2048/environment.json)
+[中文主页](../README.zh.md) · [English README](../README.md) · [优化说明 / Optimization notes](optimization.md) · [Report](desktop-2048/report.md) · [Raw samples](desktop-2048/samples.json) · [Environment](desktop-2048/environment.json)
 
 这是一次固定任务的对比，不是整个桌面或模型的提速承诺。使用真实的 GTK 3 测试窗口、Cinnamon 和 AT-SPI，直接调用插件注册的工具，不启动 DSH 对话或调用模型。
 

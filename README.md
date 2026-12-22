@@ -52,7 +52,9 @@ Local 2048 tasks, individual calls → workflow. Each method ran 20 times, exclu
 | Desktop (GTK 3) | 1,299 → 893 ms (−31%) | 11 → 2 |
 | Browser (headless Chromium) | 46.2 → 26.9 ms (−42%) | 4 → 1 |
 
-Desktop: 20/20 successful for both methods. [Reproduce](docs/benchmark.md) · [Report](docs/desktop-2048/report.md) · [Raw samples](docs/desktop-2048/samples.json)
+The workflow path follows skydive's optimization ideas: fewer tool round trips, reused AT-SPI helpers and CDP connections, immediate post-action observation, and short-lived read-only snapshot reuse inside a workflow. See [Optimization notes](docs/optimization.md) for what changed and why.
+
+Desktop: 20/20 successful for both methods. [Optimization notes](docs/optimization.md) · [Reproduce](docs/benchmark.md) · [Report](docs/desktop-2048/report.md) · [Raw samples](docs/desktop-2048/samples.json)
 
 ## Tool reference
 

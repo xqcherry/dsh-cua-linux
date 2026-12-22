@@ -52,7 +52,9 @@ dsh plugin add xqcherry/dsh-cua-linux
 | 桌面（GTK 3） | 1,299 → 893 ms（−31%） | 11 → 2 |
 | 浏览器（无头 Chromium） | 46.2 → 26.9 ms（−42%） | 4 → 1 |
 
-桌面测试两组均成功 20/20。 [复现指南](docs/benchmark.md) · [实测报告](docs/desktop-2048/report.md) · [逐轮数据](docs/desktop-2048/samples.json)
+工作流路径参考 skydive 的优化思路：减少工具往返、复用 AT-SPI 辅助进程和 CDP 连接、动作后立即观察，并在工作流内短期复用只读快照。完整改动与原因见 [优化说明](docs/optimization.md)。
+
+桌面测试两组均成功 20/20。 [优化说明](docs/optimization.md) · [复现指南](docs/benchmark.md) · [实测报告](docs/desktop-2048/report.md) · [逐轮数据](docs/desktop-2048/samples.json)
 
 ## 工具参考
 
