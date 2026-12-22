@@ -1,5 +1,9 @@
 # dsh-cua-linux
 
+[![Release](https://img.shields.io/github/v/release/xqcherry/dsh-cua-linux)](https://github.com/xqcherry/dsh-cua-linux/releases/latest)
+[![Node.js ≥ 22.18](https://img.shields.io/badge/Node.js-%E2%89%A5%2022.18-339933.svg)](#快速开始)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 [English](README.md) · [已收录至社区插件市场](https://awesome-dsh-plugin.com/p/xqcherry/dsh-cua-linux/) · [下载](https://github.com/xqcherry/dsh-cua-linux/releases/latest) · [更新日志](CHANGELOG.md)
 
 让 DeepSeek Harness（DSH）在 Linux 上操作桌面应用和 Chromium 网页。你可以用自然语言让它查看窗口、截图、填写表单并核对结果。

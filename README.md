@@ -1,5 +1,9 @@
 # dsh-cua-linux
 
+[![Release](https://img.shields.io/github/v/release/xqcherry/dsh-cua-linux)](https://github.com/xqcherry/dsh-cua-linux/releases/latest)
+[![Node.js ≥ 22.18](https://img.shields.io/badge/Node.js-%E2%89%A5%2022.18-339933.svg)](#quick-start)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 [简体中文](README.zh.md) · [Listed on the community plugin marketplace](https://awesome-dsh-plugin.com/p/xqcherry/dsh-cua-linux/) · [Download](https://github.com/xqcherry/dsh-cua-linux/releases/latest) · [Changelog](CHANGELOG.md)
 
 Control Linux desktop apps and Chromium pages from DeepSeek Harness (DSH). Ask DSH to inspect windows, take screenshots, fill forms, and verify the results.
