@@ -1,0 +1,79 @@
+{
+  "task": "desktop-2048 apply+moves",
+  "backend": "isolated-x11-cinnamon-gtk3",
+  "runs": 20,
+  "pairedRuns": 20,
+  "pairedMedianTotalMsReductionPct": 36.79,
+  "medianReductionPct": {
+    "totalMs": 31.24,
+    "pluginMs": 31.22,
+    "toolCalls": 81.82,
+    "helperStarts": 81.82,
+    "atspiRequests": -36.36,
+    "resultBytes": 97.47
+  },
+  "baseline": {
+    "runs": 20,
+    "successCount": 20,
+    "failureCount": 0,
+    "successRate": 1,
+    "metrics": {
+      "totalMs": {
+        "median": 1299.2,
+        "p95": 1596.61
+      },
+      "pluginMs": {
+        "median": 1298.59,
+        "p95": 1596.05
+      },
+      "toolCalls": {
+        "median": 11,
+        "p95": 11
+      },
+      "helperStarts": {
+        "median": 11,
+        "p95": 11
+      },
+      "atspiRequests": {
+        "median": 11,
+        "p95": 11
+      },
+      "resultBytes": {
+        "median": 45967,
+        "p95": 45967
+      }
+    }
+  },
+  "workflow": {
+    "runs": 20,
+    "successCount": 20,
+    "failureCount": 0,
+    "successRate": 1,
+    "metrics": {
+      "totalMs": {
+        "median": 893.32,
+        "p95": 1204.12
+      },
+      "pluginMs": {
+        "median": 893.21,
+        "p95": 1204.05
+      },
+      "toolCalls": {
+        "median": 2,
+        "p95": 2
+      },
+      "helperStarts": {
+        "median": 2,
+        "p95": 2
+      },
+      "atspiRequests": {
+        "median": 15,
+        "p95": 15
+      },
+      "resultBytes": {
+        "median": 1161,
+        "p95": 1161
+      }
+    }
+  }
+}

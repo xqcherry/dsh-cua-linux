@@ -1,0 +1,27 @@
+{
+  "startedAt": "2026-12-22T13:48:26.367Z",
+  "gitHead": "60965115d0ed6302cac2f9b85c9227979090f239",
+  "modifiedSources": true,
+  "sha256": {
+    "scripts/bench-2048-desktop.mjs": "868be5c831b8e4d3b6ba419d0eb655d1c0708740653abfd8b31bae9312388660",
+    "scripts/desktop-report.mjs": "b7efe2064a0a81d41040bfba4dfce41087539a609b83a76f1b42d33014284b62",
+    "scripts/isolated-cinnamon.sh": "83430caf6bdcdce66764ab9f2c3f9b6df42dd9a9d1ff87a6905c7fd65a1ffd47",
+    "scripts/fixtures/gtk2048.py": "fb1f9e02035fa5787c10d30d0f4ca1abba65e83f9d144afb5b41b55fd34b4e06",
+    "package-lock.json": "8f0969a92c92cdeaeea40ffaac58f06055ff4d1cd04d4325d149f131dd285e3c"
+  },
+  "os": "Linux Mint 22.3",
+  "kernel": "6.14.0-37-generic",
+  "arch": "x64",
+  "cpu": "Intel(R) Core(TM) i5-8500T CPU @ 2.10GHz",
+  "node": "v24.24.0",
+  "python": "Python 3.12.3",
+  "server": "Xtigervnc",
+  "packages": {
+    "cinnamon": "6.6.4+zena",
+    "gir1.2-gtk-3.0": "3.24.41-4ubuntu1.3",
+    "gir1.2-atspi-2.0": "2.52.0-1build1",
+    "at-spi2-core": "2.52.0-1build1",
+    "python3-gi": "3.48.2-1",
+    "tigervnc-standalone-server": "1.13.1+dfsg-2build2"
+  }
+}

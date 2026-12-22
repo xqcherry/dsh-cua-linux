@@ -45,12 +45,14 @@ For systemd services, point `DISPLAY` at the target desktop and grant access to 
 
 ## Workflow performance
 
-Local 2048 benchmark, 20 runs per method. Figures show individual calls → workflow. Timings cover plugin execution only, not model latency.
+Local 2048 tasks, individual calls → workflow. Each method ran 20 times, excluding model latency. Results vary by hardware, load and task.
 
 | Scenario | Median time | Tool calls |
 |---|---:|---:|
-| Desktop (GTK 3) | 1,556 → 1,006 ms (−35%) | 11 → 2 |
+| Desktop (GTK 3) | 1,299 → 893 ms (−31%) | 11 → 2 |
 | Browser (headless Chromium) | 46.2 → 26.9 ms (−42%) | 4 → 1 |
+
+Desktop: 20/20 successful for both methods. [Reproduce](docs/benchmark.md) · [Report](docs/desktop-2048/report.md) · [Raw samples](docs/desktop-2048/samples.json)
 
 ## Tool reference
 

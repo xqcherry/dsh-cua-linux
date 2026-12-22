@@ -5,6 +5,7 @@ import { once } from 'node:events'
 import { performance } from 'node:perf_hooks'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { startReport, finishReport } from './desktop-report.mjs'
 import { apply } from '../index.js'
 import { atspiMetrics } from '../lib/atspi.js'
 import { listWindows, close } from '../lib/x11.js'
@@ -13,6 +14,9 @@ assert.ok(process.env.DISPLAY && process.env.DISPLAY === process.env.CUA_PRIVATE
 const runArg = process.argv.find(arg => arg.startsWith('--runs='))
 const RUNS = Number(runArg?.slice(7) || process.env.BENCH_RUNS || 20)
 assert.ok(Number.isInteger(RUNS) && RUNS > 0, 'runs must be a positive integer')
+
+const dir = process.argv.find(arg => arg.startsWith('--out='))?.slice(6) || 'benchmark-results'
+startReport(dir)
 
 const tools = {}
 apply({ tools: { register(tool) { tools[tool.name] = tool } } })
@@ -25,41 +29,6 @@ const game = spawn('/usr/bin/python3', [gameScript], {
 game.stderr.setEncoding('utf8')
 game.stderr.on('data', chunk => { stderr += chunk })
 const done = once(game, 'close').catch(() => {})
-
-function median(values) {
-  const sorted = [...values].sort((a, b) => a - b)
-  if (!sorted.length) return null
-  const mid = Math.floor(sorted.length / 2)
-  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
-}
-
-function percentile(values, p) {
-  const sorted = [...values].sort((a, b) => a - b)
-  if (!sorted.length) return null
-  return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1))]
-}
-
-function round(value) {
-  return value === null ? null : Math.round(value * 100) / 100
-}
-
-function summarize(samples) {
-  const successful = samples.filter(sample => sample.success)
-  const metric = key => {
-    const values = samples.map(sample => sample[key]).filter(value => typeof value === 'number')
-    return { median: round(median(values)), p95: round(percentile(values, 0.95)) }
-  }
-  return {
-    runs: samples.length,
-    successCount: successful.length,
-    successRate: samples.length ? successful.length / samples.length : 0,
-    failureCount: samples.length - successful.length,
-    metrics: Object.fromEntries(
-      ['totalMs', 'pluginMs', 'toolCalls', 'helperStarts', 'atspiRequests', 'resultBytes']
-        .map(key => [key, metric(key)]),
-    ),
-  }
-}
 
 try {
   let win
@@ -115,10 +84,15 @@ try {
   }
 
   async function callTool(sample, name, args) {
+    sample.step = name
     sample.toolCalls++
     const start = performance.now()
-    const out = await tools[name].execute({ wid, limit: 500, ...args }, {})
-    sample.pluginMs += performance.now() - start
+    let out
+    try {
+      out = await rawTool(name, args)
+    } finally {
+      sample.pluginMs += performance.now() - start
+    }
     sample.resultBytes += Buffer.byteLength(out.result || '')
     if (!out.ok) throw new Error(out.result)
     return out
@@ -170,6 +144,7 @@ try {
   }
 
   async function runWorkflow(sample) {
+    sample.phase = 'apply'
     const applyOut = await callTool(sample, 'cua_linux_flow', {
       op: 'apply', mode: 'execute', timeoutMs: 10000,
       fields: [['玩家名', 'Cherry']],
@@ -180,6 +155,7 @@ try {
     const applyResult = JSON.parse(applyOut.result)
     if (applyResult.status !== 'verified') throw new Error(applyOut.result)
 
+    sample.phase = 'act'
     const actOut = await callTool(sample, 'cua_linux_flow', {
       op: 'act', mode: 'execute', timeoutMs: 10000,
       steps: [
@@ -196,21 +172,21 @@ try {
   async function verifyFinalState() {
     const entry = (await rawObserve({ name: '玩家名', textLimit: 64 })).controls
       .find(control => control.name === '玩家名')
-    if (entry?.text !== 'Cherry') return false
+    if (entry?.text !== 'Cherry') return 'player-name'
     const autosave = (await rawObserve({ name: '自动保存' })).controls
       .find(control => control.name === '自动保存')
-    if (autosave?.checked !== true) return false
+    if (autosave?.checked !== true) return 'autosave'
     if (!(await rawObserve({ name: '移动次数 2' })).controls.some(control => control.name === '移动次数 2')) {
-      return false
+      return 'move-count'
     }
     const board = (await rawObserve({ name: '棋盘' })).controls
       .find(control => control.name.startsWith('棋盘 '))
-    if (!board) return false
+    if (!board) return 'missing-board'
     const values = board.name.replace('棋盘 ', '').split(',').map(Number)
-    return values.length === 16 && values.filter(value => value > 0).length >= 2
+    return values.length === 16 && values.filter(value => value > 0).length >= 2 ? null : 'invalid-board'
   }
 
-  const samples = { baseline: [], workflow: [] }
+  const samples = []
   const runners = { baseline: runBaseline, workflow: runWorkflow }
   for (let i = 0; i < RUNS; i++) {
     const order = i % 2 ? ['workflow', 'baseline'] : ['baseline', 'workflow']
@@ -218,56 +194,33 @@ try {
       await resetGame()
       const sample = {
         iteration: i, mode, toolCalls: 0, pluginMs: 0, resultBytes: 0,
-        totalMs: 0, helperStarts: 0, atspiRequests: 0, success: false,
+        totalMs: 0, helperStarts: 0, atspiRequests: 0, executionError: null, verificationError: null,
       }
       const starts0 = atspiMetrics.starts
       const requests0 = atspiMetrics.requests
       const t0 = performance.now()
       try {
         await runners[mode](sample)
-        sample.totalMs = performance.now() - t0
-      } catch {
+      } catch (error) {
+        // Only retain fixed stage names and error categories, never tool payloads.
+        const reason = /timeout|timed out/i.test(error.message) ? 'timeout' : 'failed'
+        sample.executionError = [sample.step, sample.phase, reason].filter(Boolean).join(':')
+      } finally {
         sample.totalMs = performance.now() - t0
       }
       sample.helperStarts = atspiMetrics.starts - starts0
       sample.atspiRequests = atspiMetrics.requests - requests0
-      sample.success = await verifyFinalState().catch(() => false)
-      samples[mode].push(sample)
+      delete sample.step
+      delete sample.phase
+      sample.verificationError = await verifyFinalState().catch(() => 'observation-error')
+      sample.success = !sample.executionError && !sample.verificationError
+      samples.push(sample)
     }
   }
 
-  const baseSummary = summarize(samples.baseline)
-  const flowSummary = summarize(samples.workflow)
-  const paired = samples.baseline
-    .filter(sample => sample.success)
-    .map(sample => {
-      const other = samples.workflow.find(entry => entry.iteration === sample.iteration && entry.success)
-      return other ? { baselineMs: sample.totalMs, workflowMs: other.totalMs,
-        reductionPct: ((sample.totalMs - other.totalMs) / sample.totalMs) * 100 } : null
-    })
-    .filter(Boolean)
-  const reduction = (keyName) => {
-    const base = baseSummary.metrics[keyName]?.median
-    const flow = flowSummary.metrics[keyName]?.median
-    return base && base > 0 && flow !== null ? ((base - flow) / base) * 100 : null
-  }
-  console.log(JSON.stringify({
-    task: 'desktop-2048 apply+moves',
-    backend: 'isolated-x11-cinnamon-gtk3',
-    runs: RUNS,
-    baseline: baseSummary,
-    workflow: flowSummary,
-    pairedRuns: paired.length,
-    pairedMedianTotalMsReductionPct: round(median(paired.map(pair => pair.reductionPct))),
-    medianReductionPct: {
-      totalMs: round(reduction('totalMs')),
-      pluginMs: round(reduction('pluginMs')),
-      toolCalls: round(reduction('toolCalls')),
-      helperStarts: round(reduction('helperStarts')),
-      atspiRequests: round(reduction('atspiRequests')),
-      resultBytes: round(reduction('resultBytes')),
-    },
-  }, null, 2))
+  const summary = finishReport(dir, { runs: RUNS, samples })
+  console.log(JSON.stringify(summary, null, 2))
+  if (summary.pairedRuns !== RUNS) process.exitCode = 1
 } finally {
   game.kill()
   await done

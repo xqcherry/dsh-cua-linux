@@ -43,7 +43,7 @@ if [[ ${1:-} != --no-atspi && -f /usr/share/dbus-1/services/org.a11y.Bus.service
   cp /usr/share/dbus-1/services/org.a11y.Bus.service "$private/services/"
 fi
 sed "s|<standard_session_servicedirs />|<servicedir>$private/services</servicedir>|" /usr/share/dbus-1/session.conf > "$private/bus.conf"
-env -i PATH="$PATH" HOME="$HOME" DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" \
+env -i BENCH_SERVER="${backend[0]}" PATH="$PATH" HOME="$HOME" DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" \
   XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=X-Cinnamon \
   GSETTINGS_BACKEND=memory LIBGL_ALWAYS_SOFTWARE=1 LANG=C.UTF-8 CUA_PRIVATE_DISPLAY="$DISPLAY" \
   dbus-run-session --config-file="$private/bus.conf" -- bash -ec '
@@ -59,7 +59,7 @@ env -i PATH="$PATH" HOME="$HOME" DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" \
         elif [[ ${1:-} == --2048 ]]; then
           node scripts/check-2048-desktop.mjs
         elif [[ ${1:-} == --bench-2048 ]]; then
-          node scripts/bench-2048-desktop.mjs --runs="${2:-20}"
+          node scripts/bench-2048-desktop.mjs --runs="${2:-20}" --out="${3:-benchmark-results}"
         else
           node scripts/check-idle.mjs
           node scripts/check-takeover.mjs
