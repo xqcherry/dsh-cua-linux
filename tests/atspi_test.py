@@ -112,5 +112,34 @@ class ObservationTest(TestCase):
         reader.get_text.assert_called_once_with(0, 2)
 
 
+class ServeTest(TestCase):
+    def setUp(self):
+        self.serve = execute.__globals__["serve"]
+
+    def test_persistent_protocol_handles_multiple_requests_and_errors(self):
+        def executor(request):
+            if request.get("fail") == "refused":
+                raise ValueError("bad request")
+            if request.get("fail") == "generic":
+                raise RuntimeError("boom")
+            return {"echo": request["value"]}
+
+        lines = [
+            '{"id": 1, "request": {"value": "a"}}',
+            "",
+            '{"id": 2, "request": {"fail": "refused"}}',
+            '{"id": 3, "request": {"fail": "generic"}}',
+            "not json",
+            '{"id": 4, "request": {"value": "b"}}',
+        ]
+        responses = []
+        self.serve(lines, responses.append, executor)
+        self.assertEqual(responses[0], {"id": 1, "response": {"echo": "a"}})
+        self.assertEqual(responses[1], {"id": 2, "error": "bad request", "refused": True})
+        self.assertEqual(responses[2], {"id": 3, "error": "AT-SPI could not inspect the target."})
+        self.assertEqual(responses[3], {"error": "Invalid AT-SPI request envelope."})
+        self.assertEqual(responses[4], {"id": 4, "response": {"echo": "b"}})
+
+
 if __name__ == "__main__":
     main()

@@ -215,6 +215,29 @@ def execute(request):
     return {"dispatched": True, "verified": verified}
 
 
+def serve(lines, write, executor):
+    """Handle line-delimited requests in one long-lived helper process."""
+    for line in lines:
+        text = line.strip()
+        if not text:
+            continue
+        try:
+            envelope = json.loads(text)
+            request = envelope["request"]
+            request_id = envelope.get("id")
+        except Exception:
+            write({"error": "Invalid AT-SPI request envelope."})
+            continue
+        try:
+            result = executor(request)
+            response = {"id": request_id, "response": result}
+        except ValueError as error:
+            response = {"id": request_id, "error": str(error), "refused": True}
+        except Exception:
+            response = {"id": request_id, "error": "AT-SPI could not inspect the target."}
+        write(response)
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["--probe"]:
         Atspi.set_timeout(600, 1200)
@@ -222,6 +245,9 @@ if __name__ == "__main__":
             print("available")
         else:
             print("unavailable")
+        sys.exit()
+    if sys.argv[1:] == ["--persistent"]:
+        serve(sys.stdin, lambda payload: print(json.dumps(payload), flush=True), execute)
         sys.exit()
     try:
         print(json.dumps(execute(json.load(sys.stdin))))

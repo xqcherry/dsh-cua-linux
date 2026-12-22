@@ -73,7 +73,8 @@ dsh plugin add xqcherry/dsh-cua-linux
 | `cua_linux_probe` | 只读探测：X11、XTEST、AT-SPI、CDP、进度卡、输入仲裁的状态（available / unavailable / unknown） |
 | `cua_linux_windows` | 列出可见窗口：ID、程序名、标题、位置、尺寸、叠放顺序 |
 | `cua_linux_observe` | 读取窗口的 AT-SPI 控件快照与元素 ID，可按名称、角色、可交互筛选，按需读取限定长度正文 |
-| `cua_linux_element` | 触发控件动作，或替换可编辑控件的 Unicode 文本并读回校验 |
+| `cua_linux_element` | 触发控件动作，或替换可编辑控件的 Unicode 文本并读回校验；`observeAfter: true` 时在同一调用内重新观察窗口并返回新快照（JSON） |
+| `cua_linux_flow` | 单窗口声明式工作流：`observe` / `act` / `apply` / `watch`；默认 `preview` 只读校验，`mode: "execute"` 才派发；最多 12 步、默认总超时 30 秒，返回 JSON 摘要 |
 | `cua_linux_input` | 对指定控件或焦点窗口执行 `replace` / `insert`，优先用观察结果并读回校验 |
 | `cua_linux_wait` | 只读等待窗口可见、聚焦或控件状态成立，支持超时与取消 |
 | `cua_linux_screenshot` | 截取整屏或指定窗口，PNG 可返回给支持图像的模型 |
@@ -87,6 +88,14 @@ dsh plugin add xqcherry/dsh-cua-linux
 
 中文等非 ASCII 文本在桌面上走 `cua_linux_input`、`cua_linux_element` 或 `cua_linux_paste`；`cua_linux_type` 只接受 ASCII。目标输入框开着中文输入法时，直接键入的 ASCII 可能进入输入法候选串。
 
+`cua_linux_element` 传入 `observeAfter: true` 时，动作和重新观察在同一次工具调用内完成，`result` 为 JSON，包含 `actionStatus`、`verified`、`observationStatus`、`snapshot`、`controls`、`truncated`。旧快照立即失效；动作已派发后观察失败、取消或窗口变化都会保留派发证据，不会再次输入。
+
+`cua_linux_flow` 支持 `observe`、`act`、`apply` 和 `watch`。`apply` 接受 `fields`（控件名与文本对）、`enable`、`submit`、`until`；`act` 接受显式步骤；`watch` 等待控件状态。默认 `mode: "preview"` 不派发输入，显式 `mode: "execute"` 才执行。每一步独立观察并重新绑定唯一控件（校验名称、角色、路径/PID、父级、可编辑状态和动作集），目标歧义、观察被截断、控件结构变化或状态未知时停止；已满足的字段和复选框会跳过，提交前要求成功证据不存在。单次最多 12 步。结果包含 `status`、`completed`、`dispatched`、`verified`、`failedStep`、`steps` 和 `metrics`。字段只作为结构化数据处理，不会作为脚本执行。
+
+单次工作流会复用一个 AT-SPI 辅助进程；500 ms 内刚完成的只读观察可供工作流单次复用，遇到输入、取消、窗口切换、过期或窗口身份变化立即失效。点击和按键工具在动作后使用基于 DOM 变化、导航状态和预期条件的可取消等待：条件出现时提前结束，无变化时保留原等待预算，超时不会重复派发。
+
+当前 DSH 在工具执行前已完整组装参数，插件不会从模型的部分参数流提前执行。需要按结果动态规划时，可使用 DSH 的 PTC 模式在程序内逐步调用这些工具；`lib/flow/stream.js` 另提供可选的结构化步骤流消费器，供明确提供步骤流的宿主适配。当前 DSH 未暴露该接口，因此 `cua_linux_flow` 与 `cua_browser_flow` 继续使用静态步骤。
+
 ### 浏览器（Chromium CDP）
 
 启动或指定目标页后，用 `cua_browser_pages` 取得 `targetId`，再把它传给其余工具；引用在页面重新加载或节点被替换后失效。
@@ -97,11 +106,14 @@ dsh plugin add xqcherry/dsh-cua-linux
 | `cua_browser_pages` | 列出调试端口上的页面与 `targetId` |
 | `cua_browser_goto` | 导航，等待文档加载稳定，并核对实际落地地址 |
 | `cua_browser_observe` | 读取主文档控件的角色、名称、状态及有效期约两分钟的引用 |
+| `cua_browser_flow` | 单标签页声明式工作流（`fill` / `click` / `key` / `expect`），同一 CDP 连接；默认 `preview` 校验，`mode: "execute"` 才派发；每步检查唯一性，导航后旧引用失效，断线不重提，结束释放连接 |
 | `cua_browser_fill` | 通过 `Input.insertText` 填写输入框，中文和 emoji 不经过输入法、不占剪贴板 |
 | `cua_browser_click` | 向唯一匹配、可见、未遮挡的元素中心发送真实鼠标事件 |
 | `cua_browser_key` | 发送 Enter / Tab / Escape / Backspace / 方向键 |
 | `cua_browser_read` | 读取指定选择器或整页正文 |
 | `cua_browser_screenshot` | 经渲染管线截图，窗口隐藏或被遮挡时也可用 |
+
+`cua_browser_flow` 绑定 `targetId`（或唯一的 `tab` 子串），一次调用复用一个 CDP 连接。步骤支持 `fill`、`click`、`key` 和 `expect`；`fill` 读回校验字段值，`expect` 等待唯一可见元素出现并可选匹配文本子串。最多 12 步，默认 `mode: "preview"` 不派发输入，显式 `mode: "execute"` 才执行；导航后旧元素引用失效，连接断开不会自动重复提交，连接在工作流结束时释放。
 
 ## 配置
 

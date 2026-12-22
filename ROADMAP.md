@@ -1,6 +1,6 @@
 # dsh-cua-linux 分阶段改进路线图
 
-2026-12-15 · 状态：阶段 1A 至 4 已完成 · 后续：接管剩余场景与物理输入验收
+2026-12-19 · 状态：阶段 1A 至 4 已完成 · 后续：Turbo 工作流改造（阶段 0–1 已完成）与物理输入验收
 
 目标：让 DeepSeek Harness 在 Linux Mint / Cinnamon 的 X11 桌面上选对目标、及时停手、如实报告结果。已有工具能解决的问题，优先修好，不另加工具。
 
@@ -10,6 +10,24 @@
 2. 对照[上游基线 0.3.0 / c5acb6f](https://github.com/ethanrise/dsh-cua-linux/tree/c5acb6fba94363c4d4391f0d566b9a2f7e88c040)、近期提交及 BACKLOG。以文末交接记录区分隔离实测、模拟测试和未验证项。
 3. 接管已有一项实测：VNC 客户端在连续输入中途移动鼠标，在 42/405 处中断且内容一致。剩余优先项：连续点击期间的接管、DSH 界面取消、物理键鼠接管。未获得同意前不要操作日常桌面。
 4. 用户实测：DSH 0.3.0-rc.2，TigerVNC DISPLAY=:1；宿主保留 PrivateTmp，绑定 `/tmp/.X11-unix`。临时软链已清理，浏览器需指定 CUA_CHROME。物理会话另行确认。
+
+## 2026-12-19 · Turbo 工作流改造
+
+- [x] **阶段 0 最小性能基线**：`scripts/bench-observe-after.mjs` 默认使用模拟 AT-SPI 后端，场景为观察窗口 → 操作控件 → 重新观察 → 操作第二个控件 → 确认结果；不记录控件正文、输入正文或截图。20 次配对中基线与 `observeAfter` 候选均 20/20 成功、均派发 2 次；工具调用 5 → 3，观察次数 3 → 3，辅助进程启动 5 → 5（进程复用属于阶段 5）。模拟后端总耗时中位数在约 0.11–0.13 ms 区间且两种模式接近，仅用于配对流程验证，不代表真实桌面延迟。
+- [x] **阶段 1 `observeAfter`**：`cua_linux_element` 新增可选参数，默认 false 保持旧回执；启用后在同一桌面队列任务内完成动作与重新观察，返回 `actionStatus`、`verified`、`observationStatus`、`snapshot`、`controls`、`truncated`，默认不带控件正文。旧快照立即失效；观察失败、取消、窗口变化均保留派发证据且不重试。`tests/observe-after.test.mjs` 9 项通过；中英文 README 与工具描述已同步。
+- [x] **阶段 2 统一执行层**：新增 `lib/flow/surface.js`（快照表、窗口身份校验、观察与重新绑定入口）和 `lib/flow/engine.js`（观察、控件状态读取、动作派发、`observeAfter` 与回执）。`cua_linux_observe`、`cua_linux_wait`、`cua_linux_element`、`cua_linux_input` 改为调用共享执行函数；23 个工具、旧参数与回执保持不变。`tests/flow-surface.test.mjs` 覆盖快照过期、替换、窗口变化、缺失身份和 16 项上限。
+- [x] **阶段 3 声明式工作流**：新增 `cua_linux_flow`（`observe` / `act` / `apply` / `watch`；默认 `preview`，单窗口 AT-SPI，最多 12 步，整体超时 30 秒）。`lib/flow/workflow.js` 只做结构化编译与校验；`lib/flow/controls.js` 要求唯一控件、拒绝截断；`lib/flow/metrics.js` 记录观察/派发/验证次数。执行前检查取消与窗口身份，`apply` 的 `until` 必须是提交前不存在的新证据；字段读回、复选框状态与提交证据分别记录。`tests/workflow.test.mjs` 12 项通过，总工具数 24。
+- [x] **阶段 4 控件重新绑定与独立后置条件**：`lib/flow/controls.js` 新增 `bindingOf` / `rebindControl`，绑定名称、角色、路径/PID、父级身份、可编辑状态和动作集；`checked` 等预期状态变化允许，结构属性变化、重名、截断、失联立即停止。工作流跳过已满足的字段和复选框，状态未知直接停止；字段回读、复选框状态、菜单项出现和 `until` 新证据均通过独立观察确认。`tests/flow-controls.test.mjs` 与 `tests/workflow.test.mjs` 覆盖歧义零派发、属性变化停止、重复控件停止、虚假成功拒绝。
+- [x] **阶段 5 底层性能优化**：
+  - `lib/atspi.py --persistent` 与 `lib/atspi.js` 的 `createAtspiSession` / `withAtspiSession`：工作流生命周期内复用一个 Python 辅助进程；断线只重试一次只读请求，写入标记 unknown 且不重放；原单次启动路径保持兼容。
+  - `lib/cdp.js` 新增 `watchWait`：点击/按键后按 50 ms 轮询 DOM 变化、导航状态或显式条件，满足即提前结束，无变化保留 350/400 ms 预算，可取消且超时不重复派发。
+  - `lib/flow/surface.js` 增加 500 ms 单次消费的只读快照复用，仅用于工作流；输入、取消、窗口切换、过期或窗口身份变化立即失效。
+  - 测试：`tests/atspi-session.test.mjs`（进程复用、只读重试、写入不重放、超时/取消、错误分类）、`tests/cdp-wait.test.mjs`（提前结束、保留预算、条件、导航、取消）、`tests/flow-surface.test.mjs` 与工作流观察复用计数。
+- [x] **阶段 6 浏览器工作流**：新增 `cua_browser_flow`（`lib/flow/browser.js`），绑定明确 `targetId` 或 `tab`，单次工作流复用一个 CDP 连接；支持 `fill` / `click` / `key` / `expect`，默认 `preview`，最多 12 步；`fill` 读回校验，`expect` 要求唯一可见元素且可匹配文本子串；每步检查文档身份与目标唯一性，导航后旧引用失效，连接断开不重试。`tests/browser-flow.test.mjs` 10 项通过，总工具数 25；真实 DSH 0.3.0-rc.2 `defineTool` 接受 25 个工具的参数模式。
+- [x] **阶段 7 流式执行与动态规划评估及可选适配**：
+  - 已核实 DSH 0.3.0-rc.2 文档与安装包：模型工具调用在流结束后以完整 JSON `arguments` 进入 `tools/pre-execute`、审批/守卫与执行管线；`tool-call-delta` 仅在 LLM 流层，插件工具拿不到部分参数或同一调用内的模型续写命令。取消通过必需的 `exec.signal` 传播；PTC `run_code` 可在完整程序内按工具结果逐步调用工具，但程序本身仍是完整参数。因此未注册新流式工具，也未引入第二模型或规划服务；`cua_linux_flow` 与 `cua_browser_flow` 保持静态步骤，PTC 模式可直接调用这些标准工具。
+  - 新增 `lib/flow/stream.js` 可选适配层：接收宿主提供的完整结构化步骤 Iterable/AsyncIterable，逐条校验后串行执行并把结果回传生产者；部分/非对象输入、校验失败、结果不符、取消、超时、任务完成或超过 12 步立即停止并关闭步骤流，字符串内容从不执行。
+  - `tests/flow-stream.test.mjs` 6 项通过，覆盖逐条结果回传、拒绝部分/脚本输入、失败停止、`shouldStop`/`onResult`、取消与超时关闭生产者、12 步上限与强制 verified。
 
 ## 排序原则
 
@@ -88,6 +106,9 @@
 | 2026-12-15 | f4745cf + 工作区 | 同步 peer 锁文件、fork 元数据和发布说明。npm pack 后在私有目录离线安装（显式指定锁定的 x11 4.4.0）；使用 DSH 0.3.0-rc.2 的 Cordis 和 ToolsService，模拟 systemPrompt，注册 23 项。逐文件语法检查、npm run check、Node 73/73、Python 6/6 通过 | 离线缓存缺默认解析的 x11 4.4.1；非完整 DSH profile 安装验收 |
 | 2026-12-15 | 同上 | 打包产物在独立 Xtigervnc + Cinnamon 下取消和独立 XTEST 移动均停在 1/4 并释放按键。Xed 默认及错目标保留剪贴板所有者，显式允许后粘贴一次并读回。无头 Chromium 明确模拟页面焦点后本地表单通过，五类拒绝零输入 | 首次未模拟页面焦点时重定向用例未拒绝；不据此推断后台页行为。物理接管、DSH 界面取消、当前版本视觉及物理多屏未实测 |
 | 2026-12-15 | 用户实测 · VNC 客户端接管 | TigerVNC :1 的 Xed 空白文档中 `cua_linux_type` 连续输入 405 字符，用户在 VNC 客户端移动鼠标后回执 `Partially dispatched: USER_BUSY; dispatched 42/405`；`cua_linux_observe` 读回文本只增加 42 字符（停在 `...the lazy do`），其余 363 字符未派发。测试窗口已关闭 | 只覆盖一次连续输入；连续点击期间接管、DSH 界面取消、物理键鼠与物理多屏仍未测 |
+| 2026-12-19 | feat/observe-after-baseline | 阶段 0–7 完成：`npm run check`、Node 139 项、Python 7 项通过；真实 DSH 0.3.0-rc.2 `defineTool` 接受 25 个工具的参数模式；配对基准工具调用 5 → 3；已核实当前 DSH 无结构化步骤流宿主接口，保留静态工作流并提供可选 `lib/flow/stream.js` 适配层 | 未在真实 Chromium 页面与 AT-SPI 应用实测；真实桌面/浏览器延迟未验证 |
+| 2026-12-22 | 真实 2048 测试 | 隔离 Xtigervnc + Cinnamon + GTK 2048（`scripts/isolated-cinnamon.sh --2048`）：preview 零派发，`apply` 完成玩家名、自动保存复选框、开始按钮与新证据“游戏进行中”，左右移动与状态等待通过真实 AT-SPI；真实 headless Chromium 2048（`CUA_CHROME=... node scripts/check-2048-flow.mjs`）：preview 零派发、方向键移动与 DOM 状态更新、`expect` 验证、语义 ref 点击、重复格子零指针、导航后 ref 失效。Node 139 项、Python 7 项通过 | 尚未在真实 DSH 宿主会话内跑一轮，也未测物理键鼠接管；延迟基准仍为模拟后端 |
+| 2026-12-22 | 2048 真实性能基准 | 桌面端（隔离 Xtigervnc + Cinnamon + GTK3 2048，`scripts/isolated-cinnamon.sh --bench-2048 20`）：20 次配对总耗时中位数 1555.83 → 1006.44 ms（-35.31%，配对中位降幅 37.35%），工具调用 11 → 2（-81.82%），Python 启动 11 → 2（-81.82%），AT-SPI 请求 11 → 15（+36.36%，内部验证步骤增加），结果字节 45,967 → 1,161（-97.47%），双方 20/20 成功。浏览器端（真实 headless Chromium + 本地 2048，`scripts/bench-2048-browser.mjs --runs=20`）：总耗时中位数 46.17 → 26.92 ms（-41.69%，配对中位降幅 50.39%），工具调用 4 → 1（-75%），CDP attach/close 4 → 1（-75%），CDP 请求 26 → 16（-38.46%），结果字节 243 → 678（+179%），双方 20/20 成功 | 未计入模型生成/等待时间；未在真实 DSH 宿主会话内跑完整对话；仅本机确定性 2048 测试页/窗口 |
 
 ## 发布候选验收
 

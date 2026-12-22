@@ -56,6 +56,10 @@ env -i PATH="$PATH" HOME="$HOME" DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" \
         sleep 2
         if [[ ${1:-} == --xed ]]; then
           node scripts/check-xed.mjs
+        elif [[ ${1:-} == --2048 ]]; then
+          node scripts/check-2048-desktop.mjs
+        elif [[ ${1:-} == --bench-2048 ]]; then
+          node scripts/bench-2048-desktop.mjs --runs="${2:-20}"
         else
           node scripts/check-idle.mjs
           node scripts/check-takeover.mjs

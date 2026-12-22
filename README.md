@@ -73,7 +73,8 @@ The browser channel launches Chromium with its **own profile** and does not inhe
 | `cua_linux_probe` | Read-only probe of X11, XTEST, AT-SPI, CDP, progress card and input arbitration (`available` / `unavailable` / `unknown`) |
 | `cua_linux_windows` | List visible windows: ID, app name, title, position, size, stacking order |
 | `cua_linux_observe` | Read a window's AT-SPI control snapshot and element IDs; filter by name, role or interactivity and optionally read bounded text |
-| `cua_linux_element` | Invoke a listed control action, or replace an editable control's Unicode text with read-back verification |
+| `cua_linux_element` | Invoke a listed control action, or replace an editable control's Unicode text with read-back verification; `observeAfter: true` re-observes the window in the same call and returns a fresh snapshot (JSON) |
+| `cua_linux_flow` | Single-window declarative workflow: `observe` / `act` / `apply` / `watch`; default `preview` validates without dispatching, `mode: "execute"` performs the steps; at most 12 steps, 30 s default timeout, JSON summary |
 | `cua_linux_input` | `replace` or `insert` on a chosen control or the focused window, preferring an observed target and verifying by read-back |
 | `cua_linux_wait` | Read-only wait for window visibility, focus or a control state; bounded and cancellable |
 | `cua_linux_screenshot` | Capture the whole screen or one window as PNG, returned as an image attachment to compatible models |
@@ -87,6 +88,14 @@ The browser channel launches Chromium with its **own profile** and does not inhe
 
 For Chinese and other non-ASCII text on the desktop use `cua_linux_input`, `cua_linux_element` or `cua_linux_paste`; `cua_linux_type` accepts ASCII only. With a Chinese input method active in the target field, typed ASCII may enter the IME composition instead of landing directly.
 
+With `observeAfter: true`, `cua_linux_element` performs the action and re-observes the window in the same tool call. Its `result` is JSON with `actionStatus`, `verified`, `observationStatus`, `snapshot`, `controls` and `truncated`. The old snapshot is invalidated immediately; if observation fails, is cancelled or the window changes after dispatch, the receipt keeps the dispatch evidence and never sends the input again.
+
+`cua_linux_flow` supports `observe`, `act`, `apply` and `watch`. `apply` accepts `fields` (control-name/text pairs), `enable`, `submit` and `until`; `act` runs explicit steps; `watch` waits for a control state. The default `mode: "preview"` never dispatches input; explicit `mode: "execute"` performs the steps. Each step observes the window and rebinds one unique control (checking name, role, path/PID, parent, editable state and action set), stopping on ambiguity, truncated observations, structural change or unknown state; satisfied fields and checkboxes are skipped, and success evidence must be absent before submit. A workflow has at most 12 steps. Results include `status`, `completed`, `dispatched`, `verified`, `failedStep`, `steps` and `metrics`. Fields are structured data and are never executed as scripts.
+
+A single workflow reuses one AT-SPI helper process; a read-only observation completed within the last 500 ms may be reused once inside that workflow and is invalidated immediately by input, cancellation, window switch, expiry or a window identity change. Click and key tools use a cancellable wait after dispatch based on DOM changes, navigation state and optional expected conditions: it ends early once the condition appears, keeps the original budget when nothing changes, and never re-dispatches input after a timeout.
+
+DSH assembles a tool call's arguments completely before executing it, so this plugin never executes from a partial model argument stream. For result-driven planning, use DSH PTC mode to call these tools step by step inside a program; `lib/flow/stream.js` also provides an optional structured step-stream consumer for hosts that explicitly provide such a stream. Current DSH exposes no such interface, so `cua_linux_flow` and `cua_browser_flow` continue to use static steps.
+
 ### Browser (Chromium CDP)
 
 After launching or choosing a page, call `cua_browser_pages` to get a `targetId` and pass it to the other tools. References expire when the page reloads or the node is replaced.
@@ -97,11 +106,14 @@ After launching or choosing a page, call `cua_browser_pages` to get a `targetId`
 | `cua_browser_pages` | List pages and their `targetId`s on the debugging port |
 | `cua_browser_goto` | Navigate, wait for a stable loaded document, and verify the landing URL |
 | `cua_browser_observe` | List main-document controls with role, name, state and references valid for about two minutes |
+| `cua_browser_flow` | Single-tab declarative workflow (`fill` / `click` / `key` / `expect`) over one CDP connection; default `preview` validates, `mode: "execute"` dispatches; checks uniqueness each step, invalidates refs after navigation, never re-submits after a disconnect and releases the connection |
 | `cua_browser_fill` | Fill a field via `Input.insertText`; CJK and emoji bypass the IME and the clipboard |
 | `cua_browser_click` | Send real mouse events to the centre of a uniquely matched, visible, unobstructed element |
 | `cua_browser_key` | Send Enter / Tab / Escape / Backspace / arrow keys |
 | `cua_browser_read` | Read the text of a selector or the whole page |
 | `cua_browser_screenshot` | Capture through the render pipeline, even when the window is hidden or covered |
+
+`cua_browser_flow` binds an explicit `targetId` (or a unique `tab` substring) and reuses one CDP connection for the whole call. Steps support `fill`, `click`, `key` and `expect`; `fill` verifies the field value by read-back, and `expect` waits for a unique visible element, optionally matching a text substring. A workflow has at most 12 steps and defaults to `mode: "preview"` without input; pass `mode: "execute"` to run it. Navigation invalidates old element references, a disconnect never auto-submits again, and the connection is released when the workflow ends.
 
 ## Configuration
 

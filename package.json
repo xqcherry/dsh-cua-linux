@@ -50,9 +50,10 @@
   },
   "scripts": {
     "test": "node --test tests/*.test.mjs",
+    "bench:observe-after": "node scripts/bench-observe-after.mjs",
     "smoke:x11": "node scripts/smoke-x11.mjs",
     "smoke:cdp": "node scripts/smoke-cdp.mjs",
-    "check": "node --check index.js && node --check lib/*.js"
+    "check": "node --check index.js && node --check lib/*.js && node --check lib/flow/*.js"
   },
   "dependencies": {
     "x11": "^4.4.0"

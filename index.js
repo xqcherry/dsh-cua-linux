@@ -1,10 +1,16 @@
 import { waitForState } from './lib/wait.js'
 import { browserRefs } from './lib/browser-observe.js'
 import { monitor, withInput } from './lib/arbiter.js'
-import { guard, ok, refusal, refused as fail, verified, dispatched, mismatch } from './lib/receipt.js'
+import {
+  guard, ok, refusal, refused as fail, verified, dispatched, mismatch,
+} from './lib/receipt.js'
 import { randomUUID } from 'node:crypto'
-import { elementReceipt, requestAtspi } from './lib/atspi.js'
+import { requestAtspi as defaultRequestAtspi, withAtspiSession } from './lib/atspi.js'
 import { createProgress } from './lib/progress.js'
+import { createSurface } from './lib/flow/surface.js'
+import { createEngine } from './lib/flow/engine.js'
+import { compileWorkflow } from './lib/flow/workflow.js'
+import { compileBrowserFlow, runBrowserFlow } from './lib/flow/browser.js'
 
 // Linux desktop control through AT-SPI and X11, with a separate Chromium CDP path.
 export const name = 'dsh-cua-linux'
@@ -36,10 +42,19 @@ function fmtWindow(w) {
   return `wid=${w.wid} (0x${w.wid.toString(16)})  ${(w.app || '?').padEnd(16)} ${String(w.title || '(无标题)').slice(0, 40).padEnd(40)} ${w.w}x${w.h}+${w.x}+${w.y}`
 }
 
-export function apply(ctx) {
+export function apply(ctx, overrides = {}) {
   if (!ctx || !ctx.tools || typeof ctx.tools.register !== 'function') {
     throw new Error('dsh-cua-linux: 需要 ctx.tools.register（宿主未注入 tools 服务）')
   }
+
+  // Internal seam for offline tests and benchmarks; the host passes only ctx.
+  const injectedRequest = typeof overrides?.requestAtspi === 'function'
+  const requestAtspi = injectedRequest ? overrides.requestAtspi : defaultRequestAtspi
+  const session = typeof overrides?.withSession === 'function'
+    ? overrides.withSession
+    : injectedRequest ? null : withAtspiSession
+  const injectedWindow = typeof overrides?.accessibleWindow === 'function'
+    ? overrides.accessibleWindow : null
 
   const progress = createProgress(ctx)
   const globalInputs = new Set(['activate', 'click', 'scroll', 'key', 'type', 'paste'].map(n => 'cua_linux_' + n))
@@ -81,6 +96,23 @@ export function apply(ctx) {
   const x11 = () => import('./lib/x11.js')
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
+  async function accessibleWindow(wid) {
+    if (injectedWindow) return injectedWindow(wid)
+    const x = await x11()
+    return x.onDisplay(async () => {
+      const target = await x.windowIdentity(wid)
+      // Chromium-derived apps may publish the accessibility tree from a child process.
+      target.allowDescendants = !!(target.pid && target.title) &&
+        (await x.listWindows({ onlyMapped: false })).filter(
+          (window) => window.pid === target.pid && window.title === target.title,
+        ).length === 1
+      return target
+    }, true)
+  }
+
+  const surface = createSurface({ getWindow: accessibleWindow, requestAtspi })
+  const engine = createEngine({ surface, getWindow: accessibleWindow, requestAtspi, session })
+
   // Serialize snapshots and targeted actions separately from global input.
   let desktop = Promise.resolve()
   const desktopGuard = (fn) => guard((args, exec) => {
@@ -102,6 +134,7 @@ export function apply(ctx) {
       async (signal, checkFocus) => {
         await checkFocus?.()
         signal.throwIfAborted()
+        surface.invalidateRecent()
         return fn(args, { signal }, checkFocus)
       }, { prepare: keyboard ? () => x.bindFocus(args.wid) : undefined }))
   })
@@ -136,21 +169,6 @@ export function apply(ctx) {
   }
 
   // A new observation of a window supersedes its previous element IDs.
-  const snapshots = new Map()
-  async function accessibleWindow(wid) {
-    const x = await x11()
-    return x.onDisplay(async () => {
-      const target = await x.windowIdentity(wid)
-      // Chromium-derived apps may publish the accessibility tree from a child process.
-      target.allowDescendants = !!(target.pid && target.title) &&
-        (await x.listWindows({ onlyMapped: false })).filter(
-          (window) => window.pid === target.pid && window.title === target.title,
-        ).length === 1
-      return target
-    }, true)
-  }
-
-  const snapshotLimit = 16
   register({
     name: 'cua_linux_observe',
     description: 'Filter AT-SPI controls for an X11 window. Returns snapshot IDs, parent links, screen bounds and truncation. Text is opt-in; password contents are omitted.',
@@ -163,40 +181,8 @@ export function apply(ctx) {
       textLimit: { type: 'integer', description: 'Max characters per control, 0–512. Default 0 (omit text).' },
     },
     output: OUT,
-    execute: desktopGuard(async ({ wid, limit = 120, name, role, interactive, textLimit }, exec) => {
-      snapshots.delete(wid)
-      const window = await accessibleWindow(wid)
-      if (!window.pid || !window.title) return fail('This X11 window has no PID or title for AT-SPI matching.')
-      limit = Math.max(1, Math.min(500, limit))
-      const { nodes, scanned, truncated } = await requestAtspi({
-        operation: 'observe', window, limit, name, role, interactive, textLimit,
-      }, exec?.signal)
-      const id = randomUUID()
-      if (snapshots.size >= snapshotLimit) snapshots.delete(snapshots.keys().next().value)
-      const targets = nodes.map(({ path, pid, name, role, actions }) => ({ path, pid, name, role, actions }))
-      snapshots.set(wid, { id, nodes: targets, window, limit, expires: Date.now() + 120_000 })
-      const controls = nodes.map(({ path, pid, ...node }, index) => ({ id: index + 1, ...node }))
-      return ok(JSON.stringify({ snapshot: id, controls, scanned, truncated }))
-    }),
+    execute: desktopGuard((args, exec) => engine.observe(args, exec)),
   })
-
-  function requireCurrent(args, snapshot) {
-    if (!snapshot || snapshots.get(args.wid) !== snapshot || snapshot.id !== args.snapshot ||
-        snapshot.expires <= Date.now() || !snapshot.nodes[args.element - 1]) {
-      throw refusal('Invalid or stale element. Observe the target window again.')
-    }
-  }
-
-  async function resolveControl(args) {
-    const snapshot = snapshots.get(args.wid)
-    requireCurrent(args, snapshot)
-    const window = await accessibleWindow(args.wid)
-    requireCurrent(args, snapshot)
-    if (window.generation !== snapshot.window.generation || window.pid !== snapshot.window.pid || window.title !== snapshot.window.title) {
-      throw refusal('The X11 window changed. Observe it again.')
-    }
-    return { snapshot, window, node: snapshot.nodes[args.element - 1] }
-  }
 
   const conditions = ['visible', 'focused', 'enabled', 'showing', 'checked', 'selected', 'editable']
   register({
@@ -223,36 +209,16 @@ export function apply(ctx) {
           signal.throwIfAborted()
           return condition === 'visible' ? x.isVisible(wid) : x.hasFocus(wid)
         }
-        const target = await resolveControl(args)
-        signal.throwIfAborted()
-        const state = await requestAtspi({
-          operation: 'state', window: target.window, node: target.node, limit: target.snapshot.limit,
-        }, signal)
-        requireCurrent(args, target.snapshot)
+        const state = await engine.readState(args, signal)
         return state[condition]
       }, args, exec?.signal)
       return ok(`Confirmed ${condition}=${args.expected ?? true}.`)
     }),
   })
 
-  async function operateElement(args, exec, operation = 'set_text') {
-    if ((args.action === undefined) === (args.text === undefined)) return fail('Provide either action or text.')
-    if (args.expectState !== undefined && (args.action === undefined ||
-        !['checked', 'selected', 'focused'].includes(args.expectState))) {
-      return fail('expectState requires an action and must be checked, selected or focused.')
-    }
-    const { snapshot, window, node } = await resolveControl(args)
-    snapshots.delete(args.wid)
-    const result = await requestAtspi({
-      operation: args.text === undefined ? 'action' : operation,
-      window, node, limit: snapshot.limit, action: args.action, text: args.text, expectState: args.expectState,
-    }, exec?.signal)
-    return elementReceipt(result, args)
-  }
-
   register({
     name: 'cua_linux_element',
-    description: 'Invoke a listed AT-SPI action or replace an editable control’s text with Unicode. Observe again after a dispatched action.',
+    description: 'Invoke a listed AT-SPI action or replace an editable control’s text with Unicode. Set observeAfter=true to re-observe the same window in the same call and return a fresh snapshot as JSON; default false keeps the existing receipt and invalidates the snapshot.',
     parameters: {
       wid: { type: 'integer', required: true, description: 'Target X11 window id.' },
       snapshot: { type: 'string', required: true, description: 'Snapshot from cua_linux_observe.' },
@@ -260,9 +226,68 @@ export function apply(ctx) {
       action: { type: 'string', description: 'Exact action name from the observation.' },
       expectState: { type: 'string', description: 'Optional action postcondition: checked, selected or focused. Read back once; no automatic retry.' },
       text: { type: 'string', description: 'Replacement text. Provide either action or text.' },
+      observeAfter: { type: 'boolean', description: 'Re-observe the same window in this call after a dispatched action and return a fresh snapshot as JSON. Default false.' },
     },
     output: OUT,
-    execute: desktopGuard(operateElement),
+    execute: desktopGuard((args, exec) => engine.operateElement(args, exec)),
+  })
+
+  register({
+    name: 'cua_linux_flow',
+    description:
+      'Run a bounded declarative AT-SPI workflow on one X11 window: observe, act, apply or watch. ' +
+      'Default mode=preview validates targets without dispatching; pass mode=execute to send input. ' +
+      'At most 12 steps, default overall timeout 30 seconds. Structured fields are never executed as scripts. ' +
+      'Returns JSON with status, completed, dispatched, verified, failedStep and metrics.',
+    parameters: {
+      op: { type: 'string', enum: ['observe', 'act', 'apply', 'watch'], required: true, description: 'Workflow operation.' },
+      wid: { type: 'integer', required: true, description: 'Target X11 window id. One workflow targets one window.' },
+      mode: { type: 'string', enum: ['preview', 'execute'], description: 'preview (default) never dispatches input; execute performs the steps.' },
+      timeoutMs: { type: 'integer', description: 'Overall workflow timeout in ms, 1–30000. Default 30000.' },
+      limit: { type: 'integer', description: 'Nodes to scan per observation, 1–500. Default 120 for observe, 500 otherwise.' },
+      name: { type: 'string', description: 'observe: case-insensitive accessible name substring.' },
+      role: { type: 'string', description: 'observe/watch: exact AT-SPI role name, case-insensitive.' },
+      interactive: { type: 'boolean', description: 'observe: only editable or actionable controls.' },
+      textLimit: { type: 'integer', description: 'observe: max characters per control, 0–512. Default 0.' },
+      steps: {
+        type: 'array',
+        description: 'act: 1–12 explicit steps.',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            op: { type: 'string', enum: ['click', 'set_text', 'wait', 'state'], required: true },
+            name: { type: 'string', required: true, description: 'Exact AT-SPI accessible control name.' },
+            role: { type: 'string', description: 'Optional exact AT-SPI role name.' },
+            action: { type: 'string', description: 'click: optional explicit AT-SPI action name.' },
+            text: { type: 'string', description: 'set_text: replacement text.' },
+            expectState: { type: 'string', enum: ['checked', 'selected', 'focused'], description: 'click: optional state expected after the action.' },
+            condition: { type: 'string', enum: ['enabled', 'showing', 'checked', 'selected', 'focused', 'editable'], description: 'wait/state: control state to inspect.' },
+            expected: { type: 'boolean', description: 'wait/state: expected boolean state. Default true.' },
+            timeoutMs: { type: 'integer', description: 'wait: per-step timeout in ms, 1–30000.' },
+          },
+        },
+      },
+      fields: {
+        type: 'array',
+        description: 'apply: [control name, text] pairs.',
+        items: { type: 'array', items: { type: 'string' } },
+      },
+      enable: {
+        type: 'array',
+        description: 'apply: checkbox/switch control names that should end up checked.',
+        items: { type: 'string' },
+      },
+      submit: { type: 'string', description: 'apply: button or menu item to activate once after fields and enable.' },
+      until: { type: 'string', description: 'apply/watch: independent success control name to appear after submit, or the watch target.' },
+      condition: { type: 'string', enum: ['enabled', 'showing', 'checked', 'selected', 'focused', 'editable'], description: 'watch: control state to wait for. Default showing.' },
+      expected: { type: 'boolean', description: 'watch: expected boolean state. Default true.' },
+    },
+    output: OUT,
+    execute: desktopGuard(async (args, exec) => {
+      const plan = compileWorkflow(args)
+      return engine.runWorkflow(plan, exec)
+    }),
   })
 
   /** 把判定结果渲染成一行，失败时用 ⚠ 而不是静默的 ✓。 */
@@ -482,7 +507,7 @@ export function apply(ctx) {
   })
 
   const inputElement = desktopGuard((args, exec) =>
-    operateElement(args, exec, args.mode === 'insert' ? 'insert_text' : 'set_text'))
+    engine.operateElement(args, exec, args.mode === 'insert' ? 'insert_text' : 'set_text'))
 
   register({
     name: 'cua_linux_input',
@@ -677,6 +702,43 @@ export function apply(ctx) {
   })
 
   register({
+    name: 'cua_browser_flow',
+    description:
+      'Run a bounded declarative browser workflow on one explicit tab over one CDP connection. ' +
+      'Steps support fill, click, key and expect with a selector or observed ref. Default mode=preview validates without input; ' +
+      'pass mode=execute to dispatch. Checks target uniqueness each step, invalidates refs after navigation, ' +
+      'never re-submits after a disconnect, and releases the connection at the end. At most 12 steps, default timeout 30 s.',
+    parameters: {
+      targetId: { type: 'string', description: 'Exact tab targetId from cua_browser_pages (preferred).' },
+      tab: { type: 'string', description: 'Optional URL substring used only when targetId is omitted; must match exactly one page.' },
+      port: { type: 'integer', description: 'Chromium debug port, default 9222.' },
+      mode: { type: 'string', enum: ['preview', 'execute'], description: 'preview (default) never dispatches input; execute runs the steps.' },
+      timeoutMs: { type: 'integer', description: 'Overall workflow timeout in ms, 1–30000. Default 30000.' },
+      steps: {
+        type: 'array',
+        description: '1–12 explicit steps.',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            op: { type: 'string', enum: ['fill', 'click', 'key', 'expect'], required: true },
+            selector: { type: 'string', description: 'Unique CSS selector; for expect it must match one visible element.' },
+            ref: { type: 'string', description: 'Short-lived ref from cua_browser_observe; invalid after navigation.' },
+            text: { type: 'string', description: 'fill: text to insert. expect: optional expected text substring.' },
+            key: { type: 'string', enum: ['Enter', 'Tab', 'Escape', 'Backspace', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'] },
+            timeoutMs: { type: 'integer', description: 'expect: wait timeout in ms, 1–30000.' },
+          },
+        },
+      },
+    },
+    output: OUT,
+    execute: guard(async (args, exec) => {
+      const plan = compileBrowserFlow(args)
+      return runBrowserFlow(plan, exec, { withTab, refs })
+    }),
+  })
+
+  register({
     name: 'cua_browser_fill',
     description:
       '仅填写 ref 或 CSS selector 唯一匹配、可见、中心未遮挡且成功聚焦的可编辑输入框。走 Input.insertText，中文/emoji 直接写入，' +
@@ -712,8 +774,8 @@ export function apply(ctx) {
       const j = await withElement(args, exec, async (c, target) => {
         await c.watchBegin()
         await c.click(target)
-        await c.delay(350)
-        return v.judgeDom(await c.watchRead())
+        const watched = await c.watchWait({ timeoutMs: 350 })
+        return v.judgeDom(watched.state)
       })
       return dispatched(`Clicked ${args.selector ?? args.ref}\nVerify: ${line(j)}`)
     }),
@@ -721,7 +783,7 @@ export function apply(ctx) {
 
   register({
     name: 'cua_browser_key',
-    description: '向当前页面发送按键：Enter / Tab / Escape / Backspace / ArrowUp / ArrowDown。',
+    description: '向当前页面发送按键：Enter / Tab / Escape / Backspace / ArrowUp / ArrowDown / ArrowLeft / ArrowRight。',
     parameters: {
       key: { type: 'string', required: true, description: '按键名，如 "Enter"。' },
       ...TAB_PARAMS,
@@ -732,8 +794,8 @@ export function apply(ctx) {
       const j = await withTab(args, exec, async (c) => {
         await c.watchBegin()
         await c.press(args.key)
-        await c.delay(400)
-        return v.judgeDom(await c.watchRead())
+        const watched = await c.watchWait({ timeoutMs: 400 })
+        return v.judgeDom(watched.state)
       })
       return dispatched(`Sent key: ${args.key}\nVerify: ${line(j)}`)
     }),
