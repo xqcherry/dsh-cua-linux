@@ -70,7 +70,6 @@ test('a timed-out write is marked dispatch-unknown and is not replayed', async t
   const dir = tempDir(t)
   const session = createAtspiSession({
     ...options(dir, ['--mode=hang-write']),
-    timeoutMs: 60,
   })
   t.after(() => session.close())
   const out = await guard(async () => session.request({ operation: 'set_text', text: 'x' }))({}, {})
