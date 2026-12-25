@@ -10,7 +10,7 @@
 
 ## 快速开始
 
-需要 Node.js ≥ 22.18 和 DSH 0.2.x 或 0.3.x。桌面操作支持 X11 和 XWayland 下的 X11 应用，不支持原生 Wayland 窗口。
+需要 Node.js ≥ 22.18 和 DSH 0.2.x、0.3.x 或 0.4.x。桌面操作支持 X11 和 XWayland 下的 X11 应用，不支持原生 Wayland 窗口。
 
 ```sh
 dsh plugin add xqcherry/dsh-cua-linux

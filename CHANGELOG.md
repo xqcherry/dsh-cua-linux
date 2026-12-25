@@ -3,6 +3,10 @@
 All notable changes to this project are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- Support DSH 0.4.x. Widen the optional `@deepseek-ai/dsh-tools` peer range to include `0.4.0-alpha.1` and later 0.4 releases without dropping 0.1–0.3.
+
 ## 0.5.0
 
 - Add declarative desktop and browser workflows with preview, step verification and post-action observations.

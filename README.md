@@ -10,7 +10,7 @@ Control Linux desktop apps and Chromium pages from DeepSeek Harness (DSH). Ask D
 
 ## Quick start
 
-Requires Node.js ≥ 22.18 and DSH 0.2.x or 0.3.x. Desktop actions support X11 apps on X11 or XWayland, not native Wayland windows.
+Requires Node.js ≥ 22.18 and DSH 0.2.x, 0.3.x, or 0.4.x. Desktop actions support X11 apps on X11 or XWayland, not native Wayland windows.
 
 ```sh
 dsh plugin add xqcherry/dsh-cua-linux
